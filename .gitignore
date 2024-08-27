@@ -1,0 +1,60 @@
+# Ignore log
+.log
+.DS_Store
+.AppleDouble
+.LSOverride
+.vscode
+
+# Icon must end with two \r
+Icon
+
+# Thumbnails
+._*
+
+# Files that might appear in the root of a volume
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Directories potentially created on remote AFP share
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Java
+*.class
+/build
+
+# vim tmp files
+*~
+*.swp
+*.swo
+
+Release*/
+Debug*/
+build/
+html/
+Test-Suite/
+Release+Asserts/
+Debug+Asserts/
+autoconf/
+tests/result/
+doxygen/
+.*
+!.gitignore
+*~
+*.o
+*.out
+*.opt
+*.log
+*.status
+*.obj
+*.bk
+build/
+build/CMakeFiles/drvana.dir/cmake_clean.cmake

@@ -1,0 +1,241 @@
+Printing Tree for [struct i2c_client**] [] 
+[struct i2c_client**] [] (1) (null type)
+  [struct i2c_client*] [] (2) 
+    [struct i2c_client] [i2c_client] (0) 
+
+
+Printing Tree for [struct lock_class_key*] [lock_class_key] 
+[struct lock_class_key*] [lock_class_key] (1) (null type)
+  [struct lock_class_key] [lock_class_key] (0) 
+
+
+Printing Tree for [struct reg_wrapper**] [] 
+[struct reg_wrapper**] [] (1) (null type)
+  [struct reg_wrapper*] [] (3) 
+    [struct reg_wrapper] [reg_wrapper] (0) 
+      [int*] [a] (2) (null type)
+        [int] [a] (1) 
+      [int*] [b] (1) (null type)
+        [int] [b] (0) 
+      [struct regs] [regs] (0) 
+        [char**] [reg_char_ptr1] (2) (null type)
+          [char*] [reg_char_ptr1] (1) 
+      [struct regs**] [regs_ptr] (2) (null type)
+        [struct regs*] [regs_ptr] (3) 
+          [struct regs] [regs] (0) 
+            [char**] [reg_char_ptr1] (1) (null type)
+              [char*] [reg_char_ptr1] (0) 
+            [char**] [reg_char_ptr2] (1) (null type)
+              [char*] [reg_char_ptr2] (0) 
+            [int**] [reg_int_ptr1] (1) (null type)
+              [int*] [reg_int_ptr1] (0) 
+
+
+Printing Tree for [struct regs*] [regs] 
+[struct regs*] [regs] (1) (null type)
+  [struct regs] [regs] (0) 
+    [char**] [reg_char_ptr1] (1) (null type)
+      [char*] [reg_char_ptr1] (0) 
+    [char**] [reg_char_ptr2] (1) (null type)
+      [char*] [reg_char_ptr2] (0) 
+    [int**] [reg_int_ptr1] (2) (null type)
+      [int*] [reg_int_ptr1] (2) 
+    [void**] [reg_void_ptr1] (1) (null type)
+      [void*] [reg_void_ptr1] (0) 
+    [void**] [reg_void_ptr2] (2) (null type)
+      [void*] [reg_void_ptr2] (1) 
+
+
+Printing Tree for [struct reg_wrapper*] [reg_wrapper] 
+[struct reg_wrapper*] [reg_wrapper] (1) (null type)
+  [struct reg_wrapper] [reg_wrapper] (0) 
+    [int*] [a] (3) (null type)
+      [int] [a] (2) 
+    [int*] [b] (1) (null type)
+      [int] [b] (0) 
+    [struct regs] [regs] (0) 
+      [char**] [reg_char_ptr1] (3) (null type)
+        [char*] [reg_char_ptr1] (2) 
+      [char**] [reg_char_ptr2] (1) (null type)
+        [char*] [reg_char_ptr2] (0) 
+      [int**] [reg_int_ptr1] (4) (null type)
+        [int*] [reg_int_ptr1] (3) 
+      [int**] [reg_int_ptr2] (1) (null type)
+        [int*] [reg_int_ptr2] (0) 
+      [void**] [reg_void_ptr1] (1) (null type)
+        [void*] [reg_void_ptr1] (0) 
+      [void**] [reg_void_ptr2] (2) (null type)
+        [void*] [reg_void_ptr2] (1) 
+    [struct mutex*] [m] (2) (null type)
+      [struct mutex] [m] (0) 
+    [struct regs**] [regs_ptr] (6) (null type)
+      [struct regs*] [regs_ptr] (6) 
+        [struct regs] [regs] (0) 
+          [char**] [reg_char_ptr1] (1) (null type)
+            [char*] [reg_char_ptr1] (0) 
+          [char**] [reg_char_ptr2] (1) (null type)
+            [char*] [reg_char_ptr2] (0) 
+          [int**] [reg_int_ptr1] (1) (null type)
+            [int*] [reg_int_ptr1] (0) 
+          [int**] [reg_int_ptr2] (1) (null type)
+            [int*] [reg_int_ptr2] (0) 
+          [void**] [reg_void_ptr1] (1) (null type)
+            [void*] [reg_void_ptr1] (0) 
+          [void**] [reg_void_ptr2] (1) (null type)
+            [void*] [reg_void_ptr2] (0) 
+
+
+Printing Tree for [struct irqaction_wrapper1*] [irqaction_wrapper1] 
+[struct irqaction_wrapper1*] [irqaction_wrapper1] (1) (null type)
+  [struct irqaction_wrapper1] [irqaction_wrapper1] (0) 
+
+
+Printing Tree for [unsigned int*] [unsigned int] 
+[unsigned int*] [unsigned int] (1) (null type)
+  [unsigned int] [unsigned int] (7) 
+
+
+Printing Tree for [struct class**] [] 
+[struct class**] [] (1) (null type)
+  [struct class*] [] (5) 
+    [struct class] [class] (0) 
+
+
+Printing Tree for [struct cdev*] [cdev] 
+[struct cdev*] [cdev] (1) (null type)
+  [struct cdev] [cdev] (0) 
+    [struct kobject] [kobj] (0) 
+      [struct kref] [kref] (0) 
+        [struct refcount_struct] [refcount] (0) 
+          [atomic_t] [refs] (0) 
+            [int*] [counter] (1) (null type)
+              [int] [counter] (0) 
+    [unsigned int*] [count] (1) (null type)
+      [unsigned int] [count] (0) 
+
+
+Printing Tree for [struct file_operations*] [file_operations] 
+[struct file_operations*] [file_operations] (1) (null type)
+  [struct file_operations] [file_operations] (0) 
+
+
+Printing Tree for [struct platform_driver*] [platform_driver] 
+[struct platform_driver*] [platform_driver] (1) (null type)
+  [struct platform_driver] [platform_driver] (0) 
+
+
+Printing Tree for [void**] [] 
+[void**] [] (1) (null type)
+  [void*] [] (0) 
+
+
+Printing Tree for [struct irqaction*] [irqaction] 
+[struct irqaction*] [irqaction] (1) (null type)
+  [struct irqaction] [irqaction] (0) 
+
+
+Printing Tree for [struct module*] [module] 
+[struct module*] [module] (1) (null type)
+  [struct module] [module] (0) 
+
+
+--------- Printing type tree nodes .... ---------
+
+
+Printing Type Tree for [struct i2c_client**] [] 
+[struct i2c_client*] [] (2)
+  [struct i2c_client] [i2c_client] (0)
+
+
+Printing Type Tree for [struct lock_class_key*] [lock_class_key] 
+[struct lock_class_key] [lock_class_key] (0)
+
+
+Printing Type Tree for [struct reg_wrapper**] [] 
+[struct reg_wrapper*] [] (3)
+  [struct reg_wrapper] [reg_wrapper] (0)
+    [int] [a] (1)
+    [int] [b] (0)
+    [struct regs] [regs] (0)
+      [char*] [reg_char_ptr1] (1)
+    [struct regs*] [regs_ptr] (3)
+      [struct regs] [regs] (0)
+        [char*] [reg_char_ptr1] (0)
+        [char*] [reg_char_ptr2] (0)
+        [int*] [reg_int_ptr1] (0)
+
+
+Printing Type Tree for [struct regs*] [regs] 
+[struct regs] [regs] (0)
+  [char*] [reg_char_ptr1] (0)
+  [char*] [reg_char_ptr2] (0)
+  [int*] [reg_int_ptr1] (2)
+  [void*] [reg_void_ptr1] (0)
+  [void*] [reg_void_ptr2] (1)
+
+
+Printing Type Tree for [struct reg_wrapper*] [reg_wrapper] 
+[struct reg_wrapper] [reg_wrapper] (0)
+  [int] [a] (2)
+  [int] [b] (0)
+  [struct regs] [regs] (0)
+    [char*] [reg_char_ptr1] (2)
+    [char*] [reg_char_ptr2] (0)
+    [int*] [reg_int_ptr1] (3)
+    [int*] [reg_int_ptr2] (0)
+    [void*] [reg_void_ptr1] (0)
+    [void*] [reg_void_ptr2] (1)
+  [struct mutex] [m] (0)
+  [struct regs*] [regs_ptr] (6)
+    [struct regs] [regs] (0)
+      [char*] [reg_char_ptr1] (0)
+      [char*] [reg_char_ptr2] (0)
+      [int*] [reg_int_ptr1] (0)
+      [int*] [reg_int_ptr2] (0)
+      [void*] [reg_void_ptr1] (0)
+      [void*] [reg_void_ptr2] (0)
+
+
+Printing Type Tree for [struct irqaction_wrapper1*] [irqaction_wrapper1] 
+[struct irqaction_wrapper1] [irqaction_wrapper1] (0)
+
+
+Printing Type Tree for [unsigned int*] [unsigned int] 
+[unsigned int] [unsigned int] (7)
+
+
+Printing Type Tree for [struct class**] [] 
+[struct class*] [] (5)
+  [struct class] [class] (0)
+
+
+Printing Type Tree for [struct cdev*] [cdev] 
+[struct cdev] [cdev] (0)
+  [struct kobject] [kobj] (0)
+    [struct kref] [kref] (0)
+      [struct refcount_struct] [refcount] (0)
+        [atomic_t] [refs] (0)
+          [int] [counter] (0)
+  [unsigned int] [count] (0)
+
+
+Printing Type Tree for [struct file_operations*] [file_operations] 
+[struct file_operations] [file_operations] (0)
+
+
+Printing Type Tree for [struct platform_driver*] [platform_driver] 
+[struct platform_driver] [platform_driver] (0)
+
+
+Printing Type Tree for [void**] [] 
+[void*] [] (0)
+
+
+Printing Type Tree for [struct irqaction*] [irqaction] 
+[struct irqaction] [irqaction] (0)
+
+
+Printing Type Tree for [struct module*] [module] 
+[struct module] [module] (0)
+
+

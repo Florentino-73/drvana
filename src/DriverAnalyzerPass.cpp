@@ -1,0 +1,1888 @@
+#include "DriverAnalyzerPass.hh"
+#include <llvm/IR/Module.h>
+#include "DriverAnalyzerEnums.hh"
+#include "FunctionWrapper.hh"
+#include "ProgramGraph.hh"
+#include "Tree.hh"
+#include "DataAccessState.hh"
+
+using namespace llvm;
+
+char drvana::DriverAnalyzerPass::ID = 0;
+unsigned int drvana::DriverAnalyzerPass::ProbeSearchDepth = 4; /* start from 1 */
+
+void drvana::DriverAnalyzerPass::getAnalysisUsage(AnalysisUsage &AU) const
+{
+  AU.addRequired<ProgramDependencyGraphPass>();
+  AU.setPreservesAll();
+}
+
+bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
+{
+  _module = &M;
+  _PDG = &ProgramGraph::getInstance();
+
+  if (!_PDG->isBuild()) {
+    errs() << "PDG has not been built yet.\n";
+    return false;
+  }
+
+  identifyInitConfigFuncs(M);
+
+  identifyStateVars(M);
+
+  buildTreeForGlobalVar(M);
+  printGlobalVarTrees(M);
+
+  analyzeGlobalVarExternalFuncAccessStatus(M);
+  analyzeGlobalVarDataAccessStatus(M);
+
+  printGlobalVarTypeTreeAccessStatus();
+
+  // identifyExitFuncs(M);
+  // identifyIRQHandlers(M);
+  // identifyVFSFuncs(M);
+  // identifyIOFuncs(M);
+  // identifyUtilityFuncs(M);
+
+  // printFuncs();
+
+  return false;
+}
+
+void drvana::DriverAnalyzerPass::identifyInitConfigFuncs(llvm::Module &M)
+{
+  /* identify init() functions */
+  for (GlobalAlias &GA : M.aliases()) {
+    // Check if the alias is for module_init
+    /* This applies to both module_init() and subsys_initcall() */
+    if (GA.getName() == "init_module") {
+      if (Function *F = dyn_cast<Function>(GA.getAliasee())) {
+        std::string init_func_name = F->getName().str();
+        init_func_name = pdgutils::stripFuncNameVersionNumber(init_func_name);
+        // errs() << "module_init function: " << init_func_name << "\n";
+
+        /* mark func as INIT */
+        markFunction(_init_config_funcs, F, FuncType::INIT);
+      }
+    }
+  }
+
+  /* identify .probe() function */
+  identifyFuncPtr(M, "", "probe", _init_config_funcs, FuncType::INIT);
+
+  identifyRecursiveTypeFuncs(_init_config_funcs, drvana::FuncType::INIT);
+}
+
+void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M) {
+  /* identify exit() functions */
+  for (GlobalAlias &GA : M.aliases()) {
+    // Check if the alias is for module_exit
+    if (GA.getName() == "cleanup_module") {
+      if (Function *F = dyn_cast<Function>(GA.getAliasee())) {
+        std::string exit_func_name = F->getName().str();
+        exit_func_name = pdgutils::stripFuncNameVersionNumber(exit_func_name);
+        // errs() << "module_exit function: " << exit_func_name << "\n";
+
+        /* mark func as EXIT */
+        markFunction(_exit_funcs, F, FuncType::EXIT);
+      }
+    }
+  }
+
+  /* identify .remove() function */
+  identifyFuncPtr(M, "", "remove", _exit_funcs, FuncType::EXIT);
+
+  identifyRecursiveTypeFuncs(_exit_funcs, drvana::FuncType::EXIT);
+}
+
+void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
+{
+  bool has_initializer;
+  bool is_struct_type;
+  // print all global vars
+  for (auto &global_var : M.getGlobalList()) {
+    if (global_var.isConstant())
+      continue;
+
+    if (global_var.hasInitializer())
+      has_initializer = true;
+    else
+      has_initializer = false;
+    
+    if (global_var.getValueType()->isStructTy())
+      is_struct_type = true;
+    else
+      is_struct_type = false;
+
+    auto global_var_name = global_var.getName().str();
+    DIType *global_var_di_type = dbgutils::getGlobalVarDIType(global_var);
+    if (global_var_di_type == nullptr)
+      continue;
+    
+    auto global_var_di_type_name = 
+         dbgutils::getSourceLevelTypeName(*global_var_di_type, false);
+    
+    /**
+     * Note that there might be multiple global var definitions of the same
+     * global var type, such as IMX IPU driver.
+     */
+    _global_vars.insert(&global_var);
+    
+    // errs() << global_var_di_type_name << " " << global_var_name
+    //        << (has_initializer ? " (initialized)" : " (uninitialized)")
+    //        << (is_struct_type ? " (struct)" : " (non-struct)") << "\n";
+    // for (auto user : global_var.users()) {
+    //   user->print(errs());
+    //   errs() << "\n";
+    // }
+
+    // errs() << "\n-----------------------------------\n";
+  }
+}
+
+static void inline printIndent(int times) {
+  for (int i = 0; i < times; i++) {
+    errs() << "  ";
+  }
+}
+
+void drvana::DriverAnalyzerPass::addValueToTreeNode(
+    drvana::TreeNode *tree_node, 
+    llvm::Value *v)
+{
+  /* create a new value-tree reverse map entry for new value */
+  if (tree_node->getValues().find(v) == tree_node->getValues().end()) {
+    _v_tn_reverse_map.insert(std::make_pair(v, tree_node));
+
+    /* add value to tree node's value set */
+    tree_node->addValue(v);
+  }
+}
+
+/**
+ * The main purpose of this function is 
+ * 1) expand tree node of struct ptr type according to value node's val users
+ * 2) add gep inst as leaf node's value
+ * 
+ * Note that this function may be invoked for multiple times for a single
+ * leaf node since there are multiple gep inst operating on the same field.
+ * Therefore, we do not do futher leaf node expansion (ptr type) until all
+ * addr var users (all gep inst) have been examined and the whole (sub)tree
+ * construction finishes.
+*/
+int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
+    TreeNode *cur_node,
+    llvm::GetElementPtrInst *gep_i,
+    std::set<TreeNode *> *leaf_nodes)
+{
+  DIType *cur_dt = cur_node->getDIType();
+  TreeNode *child_node = nullptr;
+
+  /** 
+   * traverse struct subtree following indice list, create any nodes 
+   * if encountering a missing one.
+  */
+  auto idx = gep_i->idx_begin();
+  idx++; /* skip first indice */
+
+  auto leaf_idx = gep_i->idx_end();
+  leaf_idx--;
+  /* handle all internal nodes which are assured of struct type */
+  for (; idx != gep_i->idx_end(); idx++) {
+    if (auto i = dyn_cast<ConstantInt>(*idx)) {
+      int ele_i = i->getValue().getZExtValue(); /* ele pos in struct def */
+
+      if (cur_node->hasChildWithEleIdx(ele_i)) {
+        child_node = cur_node->getChildWithEleIdx(ele_i);
+        cur_node = child_node;
+        cur_dt = cur_node->getDIType();
+      } else {
+        /* retrieve child debug info */
+        DIType *current_dt = cur_dt;
+
+        /* never modify DIType of cur node */
+        current_dt = dbgutils::stripMemberTag(*current_dt);
+        current_dt = dbgutils::stripAttributes(*current_dt);
+
+        auto compType = dyn_cast<DICompositeType>(current_dt);
+        if (!compType) {
+          errs() << "cur node is not of DICompositeType.\n";
+          return -1;
+        }
+
+        const auto &typeArrRef = compType->getElements();
+        if (ele_i >= typeArrRef.size()) {
+          errs() << "idx exceeds struct element num.\n";
+          return -1;
+        }
+
+        /* child node shall have original DIType */
+        auto ele_dt = dyn_cast<DIType>(typeArrRef[ele_i]);
+        if (ele_dt == nullptr) {
+          errs() << "cast ele DIType fails.\n";
+          return -1;
+        }
+
+        /* create new child node */
+        TreeNode *new_child_node 
+            = new TreeNode(ele_dt, 
+                           cur_node->getDepth() + 1,
+                           cur_node, 
+                           cur_node->getTree(), 
+                           cur_node->getNodeType());
+
+        /* set child element index inside of struct definition */
+        new_child_node->setStructEleIdx(ele_i);
+
+        /* add child node to current node */
+        cur_node->addChildWithEleIdx(new_child_node, ele_i);
+
+        /* mark child node as struct node if it is not leaf node */
+        if (idx != leaf_idx)
+          new_child_node->markNodeAsStructType();
+
+        /* update current node info */
+        cur_node = new_child_node;
+        cur_dt = cur_node->getDIType();
+      }
+    } else {
+      errs() << "gep indice casting fails.\n";
+    }
+  }
+
+  /* after tranversal, cur_node is the gep-ed element */
+  /** 
+   * We only add value to gep-ed nodes while internal linking nodes 
+   * have no associated values.
+  */
+  addValueToTreeNode(cur_node, gep_i);
+
+  leaf_nodes->insert(cur_node);
+
+  return 0;
+}
+
+/** 
+ * expand a node of struct ptr type according to its struct type info (child)
+ * as well as value node's (current node) usage [users()] info.
+ * 
+ * Note that a node of struct type shall
+ * 1) create node for all its internal elements associated with some
+ *    value users, including nested structs and elements.
+ * 2) a further child node expansion only happens on value nodes.
+ * 
+ * Note that both expand funcs (for struct type or ptr type) is responsible
+ * for 1) new tree node creation as well as 2) existing tree node value
+ * updating.
+*/
+int drvana::DriverAnalyzerPass::expandStructPtrNode(
+    TreeNode *value_node,
+    DIType *di_type)
+{
+  TreeNode *child_node = nullptr;
+  DIType *child_dt = nullptr;
+  bool is_expand = false;
+
+  /**
+   * Our original design was value node of struct ptr is only expanded if 
+   * there is users of gep inst. However, such design would lead to type
+   * info loss for some value node of struct ptr. Therefore, we create
+   * a type node for struct ptr value node which has no values for any
+   * struct ptr value node.
+   */
+
+  /* Expand or update the current struct ptr value node */
+
+  /* fetch child node if there is */
+  if (value_node->numOfChild() == 1) {
+    child_node = value_node->getChildNodes()[0];
+  } else if (value_node->numOfChild() > 1) {
+    errs() << "Err: corrupted value node with multiple child nodes.\n";
+    return -1;
+  }
+
+  /* no existing child node, create a new one */
+  if (child_node == nullptr) {
+    /* value node and child type info has been validated, no need here */
+
+    if (di_type) {
+      child_dt = di_type;
+    } else { /* get child type info */
+      if (auto value_dt = value_node->getDIType()) {
+        if (dbgutils::isStructPointerType(*value_dt)) {
+          /**
+           * To print struct element names in a coherent way, we preserve
+           * the direct DIType* of a struct element or some typedefs which 
+           * still contain some llvm tags, making the direct DIType* as 
+           * DIDerivedType. Therefore, we need to strip those tags on node
+           * expansion without modifying the current node's (value node) 
+           * type info.
+           */
+          child_dt = value_dt;
+          child_dt = dbgutils::stripMemberTag(*child_dt);
+          child_dt = dbgutils::stripAttributes(*child_dt);
+
+          if (child_dt == nullptr || !isa<DIDerivedType>(child_dt)) {
+            errs() << "get ptr type derived DIType fails.\n";
+            return -1;
+          }
+
+          child_dt = (dyn_cast<DIDerivedType>(child_dt))->getBaseType();
+        } else {
+          errs() << "Err: try to expand a non-struct ptr type "
+                << "     in " << __func__ << "().\n";
+          return -1;
+        }
+      }
+    }
+
+    /* validate child type info is struct type */
+    if (child_dt) {
+      if (!isa<DICompositeType>(child_dt)) {
+        errs() << "Err: child node is of struct type.\n";
+        return -1;
+      }
+    } else {
+      errs() << "Err: null child node type info.\n";
+      return -1;
+    }
+
+    /* create struct type node for the current value node */
+    child_node = new TreeNode(child_dt,
+                              value_node->getDepth() + 1,
+                              value_node,
+                              value_node->getTree(),
+                              value_node->getNodeType());
+
+    /* mark as struct type node */
+    child_node->markNodeAsStructType();
+
+    /* add child node as value node's child */
+    value_node->insertChildNode(child_node);
+  }
+
+  /**
+   * Expand struct type node by creating 1) nested struct type nodes and 
+   * 2) value leaf nodes.
+   */
+  std::set<TreeNode *> leaf_nodes;
+  leaf_nodes.clear();
+
+  for (auto value : value_node->getValues()) {
+    /* check its usage info and create child nodes if necessary */
+    for (auto user : value->users()) {
+      /* for struct ptr type, only consider gep ins */
+      if (auto gep_i = dyn_cast<GetElementPtrInst>(user)) {
+        expandStructPtrNodeWithGep(child_node, gep_i, &leaf_nodes);
+      }
+    }
+  }
+
+  /**
+   * After struct type node expansion, the leaf nodes contain both gep-ed
+   * ptr values as well as the value types they point to. Therefore, we
+   * need to split the leaf nodes by creating a new child node with the
+   * value node's type and clearing the value node's type info.
+   * 
+   * Note that the corresponding type of the final leaf nodes won't be of 
+   * struct type. They shall be of either ptr types or regular types.
+   */
+  for (auto leaf_node : leaf_nodes) {
+    TreeNode *type_node = nullptr;
+
+    /* create new type node only for newly created leaf nodes */
+    if (leaf_node->getDIType() && leaf_node->numOfChild() == 0) {
+      DIType *type_node_dt = leaf_node->getDIType();
+
+      /* clear leaf node type info */
+      leaf_node->clearDIType();
+
+      /* create a new type node for leaf node */
+      type_node = new TreeNode(type_node_dt,
+                               leaf_node->getDepth() + 1,
+                               leaf_node,
+                               leaf_node->getTree(),
+                               leaf_node->getNodeType());
+      
+      /* add new type node as leaf node's child */
+      leaf_node->insertChildNode(type_node);
+    } else if (leaf_node->getDIType() == nullptr 
+               && leaf_node->numOfChild() == 1) 
+    {
+      /* update existing leaf nodes */
+      type_node = leaf_node->getChildNodes()[0];
+    } else {
+      errs() << "Err: corrupted struct leaf node.\n";
+      return -1;
+    }
+
+    /* add leaf node's load-inst users to type node */
+    for (auto value : leaf_node->getValues()) {
+      for (auto user : value->users()) {
+        /* for ptr type, only consider Load ins */
+        if (auto load_i = dyn_cast<LoadInst>(user)) {
+          addValueToTreeNode(type_node, load_i);
+        }
+      }
+    }
+
+    if (!(type_node->getValues().empty())) {
+      expandNode(type_node);
+    }
+  }
+
+  return 0;
+}
+
+/* non-(struct ptr) node */
+int drvana::DriverAnalyzerPass::expandNonStructPtrNode(
+    TreeNode *value_node,
+    DIType *di_type)
+{
+  TreeNode *child_node = nullptr;
+  DIType *child_dt = nullptr;
+
+  /* the non-struct ptr value node must have a child node to store type info */
+
+  std::unordered_set<llvm::Value *> &value_set = value_node->getValues();
+
+  // /* for ptr values, further trace cast ops on it and update value set */
+  // for (auto value : value_set) {
+  //   if (auto cast_i = dyn_cast<CastInst>(value)) {
+  //     /* add all cast inst users */
+  //     for (auto cast_i_user : cast_i->users()) {
+  //       value_set.insert(cast_i_user);
+  //     }
+
+  //     /* remove cast from value set */
+  //     value_set.erase(cast_i);
+  //   }
+  // }
+
+  /**
+   * Non-struct ptr includes 1) type of ptrs to non-struct type and 
+   * 2) regular type. 
+  */
+  std::set<Value *> child_values;
+  child_values.clear();
+
+  for (auto value : value_set) {
+    for (auto user : value->users()) {
+      /* for struct ptr type, only consider Load ins */
+      if (auto load_i = dyn_cast<LoadInst>(user)) {
+        child_values.insert(load_i);
+      }
+    }
+  }
+
+  /**
+   * Skip type nodes that 1) have no values or 2) whose values have no load
+   * users, making it as a leaf node in the final vt-tree.
+  */
+  if (child_values.empty() /* no further users */
+      && value_node->getDIType() /* current node has type info */
+      && di_type == nullptr) /* no child type specfied */
+  {
+    return 0;
+  }
+
+  /* fetch child node if there is */
+  if (value_node->numOfChild() == 1) {
+    child_node = value_node->getChildNodes()[0];
+  } else if (value_node->numOfChild() > 1) {
+    errs() << "Err: corrupted value node with multiple child nodes.\n";
+    return -1;
+  }
+
+  /* no existing child node, create a new one */
+  if (child_node == nullptr) {
+    /* value node and child type info has been validated, no need here */
+
+    if (di_type) {
+      child_dt = di_type;
+    } else { /* get child type info */
+      if (auto value_dt = value_node->getDIType()) {
+        if (dbgutils::isPointerType(*value_dt)) {
+          /**
+           * To print struct element names in a coherent way, we preserve
+           * the direct DIType* of a struct element or some typedefs which 
+           * still contain some llvm tags, making the direct DIType* as 
+           * DIDerivedType. Therefore, we need to strip those tags on node
+           * expansion without modifying the current node's (value node) 
+           * type info.
+           */
+          child_dt = value_dt;
+          child_dt = dbgutils::stripMemberTag(*child_dt);
+          child_dt = dbgutils::stripAttributes(*child_dt);
+
+          if (child_dt == nullptr || !isa<DIDerivedType>(child_dt)) {
+            errs() << "get ptr type derived DIType fails.\n";
+            return -1;
+          }
+
+          child_dt = (dyn_cast<DIDerivedType>(child_dt))->getBaseType();
+          if (child_dt == nullptr) {
+            /* void* has null base type but it is legal, just skip it */
+            return 0;
+
+            /**
+             * TODO: scan any cast inst and use it as addr var
+             * 
+             * Since void* ptr may be casted to multiple types. We may create a separate
+             * type node for each casted type ptr.
+            */
+          }
+        } else {
+          /* leaf type node is legal */
+          return 0;
+        }
+      }
+    }
+
+    /* create type node for the current value node */
+    child_node = new TreeNode(child_dt,
+                              value_node->getDepth() + 1,
+                              value_node,
+                              value_node->getTree(),
+                              value_node->getNodeType());
+
+    /* add child node as value node's child */
+    value_node->insertChildNode(child_node);
+  }
+
+  /* add values for selected child value node */
+  for (auto c_v : child_values) {
+    addValueToTreeNode(child_node, c_v);
+  }
+
+  /* expand child node if it has load values */
+  expandNode(child_node);
+
+  return 0;
+}
+
+/**
+ * Expand a node based on whether the child is of struct type.
+ * 
+ * @param di_type: dt of child node
+ * 
+ * This function can only be applied to value nodes, since type nodes for 
+ * nested struct types are not expanded themselves.
+*/
+int drvana::DriverAnalyzerPass::expandNode(
+    TreeNode *value_node,
+    DIType *di_type
+) 
+{
+  /* dispatch func, validate node state in specific expansion funcs */
+
+  DIType *value_dt = value_node->getDIType();
+  DIType *child_dt = di_type;
+
+  if (value_dt == nullptr && child_dt) {
+    /* this case shall only be used for root node expansion */
+    if (dbgutils::isStructType(*child_dt)) { /* struct type */
+      expandStructPtrNode(value_node, child_dt);
+    } else { /* non-struct type */
+      expandNonStructPtrNode(value_node, child_dt);
+    }
+  } else if (value_dt && child_dt == nullptr) {
+    if (dbgutils::isStructPointerType(*value_dt)) { /* struct type */
+      expandStructPtrNode(value_node);
+    } else { /* non-struct type */
+      expandNonStructPtrNode(value_node);
+    }
+  } else {
+    errs() << "Err: invalid value node type and child node type info.\n";
+    return -1;
+  }
+
+  return 0;
+}
+
+/** 
+ * Note that in drvana, we build a tree for all non-constant global vars
+ * including those of regular types like int. For gvs of various types, we
+ * choose different tree build strategies accordingly, shown as follows,
+ * 
+ * Note that in llvm, a value is reperented as a ptr of its type.
+ * Therefore, we represent each gv with value-type tree with each node
+ * records its value info as well as its type info. If a tree node
+ * has type info, then it is a type node otherwise it is a value node
+ * (mostly for struct type unwind). For a value node (w/o type info), 
+ * it is a ptr to the type of its child node.
+ * 
+ * All leaf nodes of the final tree shall be type nodes.
+ * 
+ * Note that expand node funcs also take care of value update propagation.
+*/
+int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M) {
+  for (auto gv : _global_vars) {
+    DIType *gv_di_type = dbgutils::getGlobalVarDIType(*gv);
+    if (gv_di_type == nullptr)
+      continue;
+
+    errs() << "-----------------------------------\n";
+    errs() << "Building tree for "
+           << dbgutils::getSourceLevelTypeName(*gv_di_type) << " "
+           << gv->getName().str() << "\n";
+
+    /* unwind typedef alike drived types */
+    gv_di_type = dbgutils::stripAttributes(*gv_di_type);
+
+    /* value-type tree starting point */
+    Tree *gv_dt_tree = new Tree(*gv); /* gv as base value */
+    TreeNode *root_node = new TreeNode(nullptr, 0, nullptr, gv_dt_tree, 
+                                        GraphNodeType::GLOBAL_TYPE);
+    gv_dt_tree->setRootNode(*root_node);
+
+    addValueToTreeNode(root_node, gv);
+
+    expandNode(root_node, gv_di_type);
+
+    /* maintain tree info */
+    gv_dt_tree->markTreeAsGlobalVariableTree();
+    _gv_tree_map.insert(std::make_pair(gv, gv_dt_tree));
+  }
+
+  errs() << "-----------------------------------\n";
+
+  return 0;
+}
+
+void drvana::DriverAnalyzerPass::printGlobalVarTrees(llvm::Module &M) {
+  std::error_code EC;
+  llvm::raw_fd_ostream output_file("output.txt", EC, llvm::sys::fs::OF_Text);
+
+  for (auto gv : _global_vars) {
+    _gv_tree_map[gv]->print(output_file);
+  }
+
+  output_file << "--------- Printing type tree nodes .... ---------\n\n\n";
+
+  for (auto gv : _global_vars) {
+    _gv_tree_map[gv]->printTypeTree(output_file);
+  }
+}
+
+int drvana::DriverAnalyzerPass::addGVInitializerStatus(Module &M) {
+  return 0;
+}
+
+drvana::Tree* drvana::DriverAnalyzerPass::retrieveGVStructTree
+    (llvm::GlobalVariable *gv) 
+{
+  if (_gv_tree_map.find(gv) != _gv_tree_map.end()) {
+    return _gv_tree_map[gv];
+  }
+
+  return nullptr;
+}
+
+drvana::TreeNode* drvana::DriverAnalyzerPass::retrieveGVStructTreeNode(
+          llvm::GlobalVariable *gv,
+          llvm::GetElementPtrInst *gep_i)
+{
+  Tree *gv_type_tree = nullptr;
+  TreeNode *cur_node = nullptr;
+  TreeNode *child_node = nullptr;
+
+  if (gv == nullptr || gep_i == nullptr) {
+    errs() << "null gv or gep instruction.\n";
+    return nullptr;
+  }
+
+  gv_type_tree = retrieveGVStructTree(gv);
+  if (gv_type_tree == nullptr) {
+    errs() << "Err: no struct type tree for gv " 
+           << gv->getName().str() << "\n";
+    return nullptr;
+  }
+
+  cur_node = gv_type_tree->getRootNode();
+  if (cur_node == nullptr) {
+    errs() << "Err: no root node for gv tree " 
+           << gv->getName().str() << "\n";
+    return nullptr;
+  }
+
+  // errs() << dbgutils::getSourceLevelTypeName(*gv_di_type) << "\n";
+
+  /* locate element (tree node) through gep indices */
+  auto idx = gep_i->idx_begin();
+  idx++; /* skip first indice */
+  for (; idx != gep_i->idx_end(); idx++) {
+    if (auto i = dyn_cast<ConstantInt>(*idx)) {
+      int ele_i = i->getValue().getZExtValue();
+
+      if (cur_node == nullptr) {
+        errs() << "Err: corrupted struct type tree for gv "
+               << gv->getName().str() << "\n";
+        return nullptr;
+      }
+
+      if (!cur_node->hasChildWithEleIdx(ele_i)) {
+        errs() << "gv struct element "
+                << gv->getName().str() 
+                << "has no child with indice (" << ele_i
+                << ")\n";
+        return nullptr;
+      }
+
+      child_node = cur_node->getChildWithEleIdx(ele_i);
+      cur_node = child_node;
+      // cur_node->printTreeNodeAccessInfo();
+    }
+  }
+
+  if (cur_node == nullptr) {
+    errs() << "Err: corrupted struct type tree for gv "
+           << gv->getName().str() << "\n";
+  }
+
+  return cur_node;
+}
+
+/* get node's access tag according to its values */
+/** 
+ * Note that forward tracing is always simpler than backward tracing and
+ * this is why we start from struct element address variables to identify
+ * 1) read, 2) write, and 3) call_arg tags. For return access 
+ * status, we start from the call instruction (ret value) and trace 
+ * forwards.
+*/
+
+int drvana::DriverAnalyzerPass::analyzeGlobalVarExternalFuncAccessStatus
+    (llvm::Module &M) 
+{
+  /* analyze func call arg status */
+  for (auto gv : _global_vars) {
+    if (!_gv_tree_map[gv]) {
+      continue;
+    }
+
+    // DIType *gv_dt = dbgutils::getGlobalVarDIType(*gv);
+    // errs() << "Analyzing (" 
+    //        << dbgutils::getSourceLevelTypeName(*gv_dt)
+    //        << ") func arg access ... \n";
+
+    Tree *gv_tree = _gv_tree_map[gv];
+    markGlobalVarFieldFuncCallArgTag(gv_tree->getRootNode());
+    // errs() << "\n++++++++++++++++++++++++++++++++++++++++++++\n";
+  }
+
+  /* analyze func call ret status */
+  for (Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+
+    for (auto ii = inst_begin(F); ii != inst_end(F); ii++) {
+      if (CallInst *call_i = dyn_cast<CallInst>(&*ii)) {
+        Function *callee = call_i->getCalledFunction();
+        if (callee == nullptr)
+          continue;
+
+        if(_PDG->hasFuncWrapper(*callee)) {
+          /* we only consider external func calls */
+          continue;
+        }
+
+        /**
+         * skip void ret funcs including 
+         *  1) llvm dbg info declaration funcs 
+         *  2) non-llvm void funcs like mutex_lock() and mutex_unlock()
+         */
+        if (callee->getReturnType()->isVoidTy()) {
+          continue;
+        }
+
+        markGlobalVarFieldFuncCallRetTag(call_i, callee);
+      }
+    }
+  }
+
+  return 0;
+}
+
+/** 
+ * judge whether a treenode is used as func arg.
+*/
+int drvana::DriverAnalyzerPass::markGlobalVarFieldFuncCallArgTag(TreeNode *tree_node) 
+{
+  if (tree_node == nullptr) {
+    return 0;
+  }
+  
+  /* only conduct func arg state analysis on value nodes */
+  for (auto value : tree_node->getValues()) {
+    std::queue<Value *> users;
+    /* create initial user set */
+    for (auto user : value->users()) {
+      users.push(&*user);
+    }
+
+    /* Note that all users should be checked for all possible calls */
+    while (!users.empty()) {
+      Value *v = users.front();
+      users.pop();
+
+      if (auto call_i = dyn_cast<CallInst>(v)) {
+        /* retrieve called func */
+        Function *callee = call_i->getCalledFunction();
+        if (callee == nullptr) {
+          errs() << "fail to retrieve callee.\n";
+          continue;
+        }
+
+        if (_PDG->hasFuncWrapper(*callee)) {
+          /* skip internal funcs, only consider external funcs */
+          continue;
+        }
+
+        /* retrieve arg idx */
+        int arg_pos;
+        for (int i = 0; i < call_i->getNumArgOperands(); i++) {
+          if (call_i->getArgOperand(i) == v) {
+            arg_pos = i;
+            break;
+          }
+        }
+
+        /* attach func arg info to tree node */
+        CallArgTag *arg_tag = new CallArgTag(call_i, callee, arg_pos);
+        tree_node->addFuncArgTag(arg_tag);
+        tree_node->addAccessTag(AccessTag::FUNC_ARG);
+      }
+
+      /* further analyze cast instruction */
+      if (auto cast_i = dyn_cast<CastInst>(v)) {
+        for (auto cast_user : cast_i->users()) {
+          users.push(&*cast_user);
+        }
+      }
+    }
+  }
+
+  /* further analyze child nodes */
+  for (auto child_node : tree_node->getChildNodes()) {
+    markGlobalVarFieldFuncCallArgTag(child_node);
+  }
+
+  return 0;
+}
+
+static inline bool isValueOfStructType(Value *v) {
+  bool is_struct = false;
+  if (auto ptrType = dyn_cast<PointerType>(v->getType()))
+    if (isa<StructType>(ptrType->getElementType()))
+      is_struct = true;
+  
+  return is_struct;
+}
+
+/** 
+ * judge whether a function ret value can trace forwards to some global var.
+*/
+int drvana::DriverAnalyzerPass::markGlobalVarFieldFuncCallRetTag(
+    Value *ret_v,
+    Function *func)
+{
+  /* identify sv fields assigned with func return value */
+  /** 
+   * Store inst should be sufficent since all following inst on gv
+   * have to initiate from a load or gep inst.
+  */
+  std::set<llvm::StoreInst *> ret_v_store_set;
+  for (auto user : ret_v->users()) { /* all users should be checked */
+    if (isa<StoreInst>(user)) { /* direct store */
+      ret_v_store_set.insert(dyn_cast<StoreInst>(user));
+    } else if (isa<CastInst>(user)) { /* handle bitcast inst */
+      auto cast_i = dyn_cast<CastInst>(user);
+      for (auto cast_user : cast_i->users()) {
+        if (isa<StoreInst>(cast_user)) { 
+          ret_v_store_set.insert(dyn_cast<StoreInst>(cast_user));
+        }
+      }
+    } else {
+      // errs() << "unknown case: ";
+      // user->print(errs());
+      // errs()<< "\n";
+    }
+  }
+
+  for (auto store_i : ret_v_store_set) {
+    Value *store_ptr_oprand = store_i->getPointerOperand();
+
+    if (auto cast_i = dyn_cast<CastInst>(store_ptr_oprand)) {
+      store_ptr_oprand = cast_i->getOperand(0);
+    } else if (auto const_exp = dyn_cast<ConstantExpr>(store_ptr_oprand)) {
+      /* oprand insts (no regs) exist as constant expressions */
+      if (const_exp->getOpcode() == Instruction::BitCast) {
+        store_ptr_oprand = const_exp->getOperand(0);
+      }
+    }
+
+    /* check whether ptr oprand relates to some vt-tree node */
+    if (auto tree_node = _v_tn_reverse_map[store_ptr_oprand]) {
+      /**
+       * store ptr oprand is ensured to be addr of some value, meaning that
+       * its corresponding vt-tree node must have one and only one child node
+      */
+      if (tree_node->numOfChild() != 1) {
+        errs() << "Err: corrupted vt-tree state for func ret analysis.\n";
+        return -1;
+      }
+
+      /* attach func ret info to tree node */
+      TreeNode *child_node = tree_node->getChildNodes()[0];
+
+      CallRetTag *ret_tag = new CallRetTag(ret_v, func, store_i);
+      child_node->addFuncRetTag(ret_tag);
+      child_node->addAccessTag(AccessTag::FUNC_RET);
+    }
+  }
+
+  return 0;
+}
+
+int drvana::DriverAnalyzerPass::analyzeGlobalVarDataAccessStatus(Module &M)
+{
+  for (auto gv : _global_vars) {
+    if (!_gv_tree_map[gv]) {
+      continue;
+    }
+
+    // DIType *gv_dt = dbgutils::getGlobalVarDIType(*gv);
+    // errs() << "Analyzing (" 
+    //        << dbgutils::getSourceLevelTypeName(*gv_dt)
+    //        << ") data access ... \n";
+
+    Tree *gv_tree = _gv_tree_map[gv];
+    markGlobalVarFieldDataReadTag(gv_tree->getRootNode());
+    markGlobalVarFieldDataWriteTag(gv_tree->getRootNode());
+    // errs() << "\n||||||||||||||||||||||||||||||||||||||||||\n";
+  }
+
+  return 0;
+}
+
+/**
+ * For ptr values, this func attach a read tag to it if this ptr value is 
+ * treated either as an obj ptr (non-arg user) or an array (gep).
+ */
+int drvana::DriverAnalyzerPass::markGlobalVarFieldDataReadTag(TreeNode *tree_node) 
+{
+  if (tree_node == nullptr) {
+    return 0;
+  }
+
+  TreeNode *parent_node = tree_node->getParentNode();
+
+  /**
+   * criteria:
+   * 1) current node is loaded from parent (parent is a value node)
+   *    Note that vt-tree construction algorithm ensures that child value 
+   *    nodes of a parent value node is derived using a load inst.
+   * 
+   * 2) current node has any user that is not of type callinst
+   * 3) exclude gep users on struct ptr, they are to fetch addr not read
+  */
+  if (parent_node && !(parent_node->getValues().empty())) {
+    std::set<drvana::CallArgTag *>& arg_tags = tree_node->getFuncArgTags();
+
+    /* exclude type node (no values) */
+    for (auto value : tree_node->getValues()) {
+      std::queue<Value *> users;
+      /* create initial user set */
+      for (auto user : value->users()) {
+        users.push(&*user);
+      }
+
+      /* exclude value node w/o users */
+      while (!users.empty()) {
+        Value *v = users.front();
+        users.pop();
+        
+        bool is_arg = false;
+        /* check whether user is used as func arg */
+        for (auto arg_tag : arg_tags) {
+          if (arg_tag->getCallInst() == v) {
+            is_arg = true;
+            break;
+          }
+        }
+
+        /* current user NOT used as func call arg */
+        if (!is_arg) {
+          /* exclude gep users on struct ptr */
+          if (!isa<GetElementPtrInst>(v)) {
+            /* attach data read info to tree node */
+            ReadTag *read_tag = new ReadTag(v);
+            tree_node->addReadTag(read_tag);
+            tree_node->addAccessTag(AccessTag::DATA_READ);
+          }
+        }
+
+        /* further analyze cast instruction */
+        if (auto cast_i = dyn_cast<CastInst>(v)) {
+          for (auto cast_user : cast_i->users()) {
+            users.push(&*cast_user);
+          }
+        }
+      }
+    }
+  }
+
+  /* further analyze child nodes */
+  for (auto child_node : tree_node->getChildNodes()) {
+    markGlobalVarFieldDataReadTag(child_node);
+  }
+
+  return 0;
+}
+
+/**
+ * For ptr values, this func attach a write tag to its child node if this ptr
+ * value is used as ptr operand of a store inst.
+ */
+int drvana::DriverAnalyzerPass::markGlobalVarFieldDataWriteTag(TreeNode *tree_node) 
+{
+  if (tree_node == nullptr) {
+    return 0;
+  }
+
+  /**
+   * criteria:
+   * 1) current node is value node that has store users
+   * 2) store inst on current node is not func ret
+  */
+
+  /**
+   * store ptr oprand is ensured to be addr of some value, meaning that
+   * its corresponding vt-tree node must have one and only one child node
+  */
+  if (tree_node->numOfChild() == 1) {
+    /* fetch child node to which value is stored to */
+    TreeNode *child_node = tree_node->getChildNodes()[0];
+    std::set<drvana::CallRetTag *>& ret_tags = child_node->getFuncRetTags();
+
+    /* exclude type node (no values) */
+    for (auto value : tree_node->getValues()) {
+      /* get all store users */
+      std::set<llvm::StoreInst *> store_set;
+      store_set.clear();
+
+      for (auto user : value->users()) { /* all users should be checked */
+        if (isa<StoreInst>(user)) { /* direct store */
+          store_set.insert(dyn_cast<StoreInst>(user));
+        } else if (isa<CastInst>(user)) { /* handle bitcast inst */
+          auto cast_i = dyn_cast<CastInst>(user);
+          for (auto cast_user : cast_i->users()) {
+            if (isa<StoreInst>(cast_user)) { 
+              store_set.insert(dyn_cast<StoreInst>(cast_user));
+            }
+          }
+        }
+      }
+
+      for (auto store_i : store_set) {
+        bool is_ret = false;
+        /* check whether store_i is used to store func ret value */
+        for (auto ret_tag : ret_tags) {
+          if (ret_tag->getStoreInst() == store_i) {
+            is_ret = true;
+            break;
+          }
+        }
+
+        /* current store NOT to store func call ret */
+        if (!is_ret) {
+          /* attach data write info to child node */
+          WriteTag *write_tag = new WriteTag(store_i);
+          child_node->addWriteTag(write_tag);
+          child_node->addAccessTag(AccessTag::DATA_WRITE);
+        }
+      }
+    }
+  }
+
+  /* further analyze child nodes */
+  for (auto child_node : tree_node->getChildNodes()) {
+    markGlobalVarFieldDataWriteTag(child_node);
+  }
+
+  return 0;
+}
+
+void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatus()
+{
+  for (auto gv : _global_vars) {
+    if (!_gv_tree_map[gv]) {
+      continue;
+    }
+
+    DIType *gv_dt = dbgutils::getGlobalVarDIType(*gv);
+    errs() << "Print Global Variable {" 
+           << dbgutils::getSourceLevelTypeName(*gv_dt) << "} {"
+           << gv->getName().str() << "} access status:\n";
+
+    Tree *gv_tree = _gv_tree_map[gv];
+    printGlobalVarTypeTreeAccessStatusHelper(gv_tree->getRootNode());
+    errs() << "\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatusHelper(
+    TreeNode *tree_node)
+{
+  tree_node->printTreeNodeAccessInfo();
+
+  /* further analyze child nodes */
+  for (auto child_node : tree_node->getChildNodes()) {
+    printGlobalVarTypeTreeAccessStatusHelper(child_node);
+  }
+}
+
+/**
+ * The 1st irq registration interface: "include/linux/interrupt.h".
+ * The 2nd is through struct irqaction declared in "include/linux/interrupt.h"
+ * but mostly used in "include/linux/irq.h".
+*/
+static std::set<std::string> irq_reg_funcs = {
+  "request_threaded_irq",
+  "request_any_context_irq",
+  "__request_percpu_irq",
+  "devm_request_threaded_irq",
+  "devm_request_any_context_irq",
+};
+
+void drvana::DriverAnalyzerPass::identifyIRQHandlers(llvm::Module &M) {
+  /* Case 1: identify funcs passed to irq registration interface */
+  for (auto f : _init_config_funcs) {
+    for (BasicBlock &BB : *f) {
+      for (Instruction &I : BB) {
+        if (CallInst *call_i = dyn_cast<CallInst>(&I)) {
+          Function *callee = call_i->getCalledFunction();
+          if (callee == nullptr)
+            continue;
+          
+          auto callee_name = callee->getName().str();
+          /* skip no irq reg funcs */
+          if (irq_reg_funcs.find(callee_name) == irq_reg_funcs.end()) 
+            continue;
+          
+          // errs() << "Handling callee " << callee_name << "() ...\n";
+
+          /* scanning args */
+          for (unsigned i = 0; i < call_i->getNumArgOperands(); i++) {
+            Value *arg = call_i->getArgOperand(i);
+            Type *arg_type = arg->getType();
+            Function *irq_handler = nullptr;
+
+            /* locate first function ptr arg */
+            /**
+             * This is quite heuristic since all reg funcs' first func ptr 
+             * satisfies this condition.
+             */
+            if (PointerType *ptr_type = dyn_cast<PointerType>(arg_type)) {
+              Type *t = ptr_type->getElementType();
+
+              if (isa<FunctionType>(t)) {
+                if (isa<Function>(arg)) {
+                  /* directly retrieve passed func */
+                  irq_handler = dyn_cast<Function>(arg);
+                } else if (auto load_i = dyn_cast<LoadInst>(arg)) {
+                  /**
+                   * handle inline cases with -O0
+                   * (specific assignment using regs w/o optimization) 
+                  */
+                  Value *reg = load_i->getPointerOperand();
+                  
+                  /* This should work just fine considering llvm ssa. */
+                  for (User *u : reg->users()) {
+                    if (auto store_i = dyn_cast<StoreInst>(u)) {                    
+                      Value *v = store_i->getValueOperand();
+                      if (auto *ce = dyn_cast<ConstantExpr>(v)) {
+                        if (ce->isCast())
+                          irq_handler = dyn_cast<Function>(ce->getOperand(0));
+                      } else {
+                        irq_handler = dyn_cast<Function>(v);
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (irq_handler) {
+                errs() << "irq handler: " << irq_handler->getName().str()
+                       << "().\n";
+                
+                /* mark func as irq handler */
+                markFunction(_irq_handlers, irq_handler, 
+                              drvana::FuncType::IRQ_HANDLER);
+                break; /* only first arg of func ptr type */
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /* Case 2: identify funcs assigned to struct irqaction.handler */
+  // errs() << "------------------------------------------\n";
+  identifyFuncPtr(M, "irqaction", "handler", 
+                  _irq_handlers, drvana::FuncType::IRQ_HANDLER);
+
+  identifyRecursiveTypeFuncs(_irq_handlers, drvana::FuncType::IRQ_HANDLER);
+}
+
+static std::set<std::string> vfs_ops_struct_names = {
+  "file_operations",
+  "net_device_ops",
+  "block_device_operations",
+  "device_attribute",
+  "dev_pm_ops",
+};
+
+void drvana::DriverAnalyzerPass::identifyVFSFuncs(llvm::Module &M) {
+  // errs() << "------------------------------------------\n";
+
+  for (auto struct_name : vfs_ops_struct_names) {
+    identifyFuncPtr(M, struct_name, "", 
+                    _vfs_funcs, drvana::FuncType::VFS);
+  }
+
+  identifyRecursiveTypeFuncs(_vfs_funcs, drvana::FuncType::VFS);
+}
+
+static std::set<std::string> bus_io_funcs = {
+  "i2c_smbus_write_byte_data",
+  "i2c_smbus_read_byte_data",
+};
+
+void drvana::DriverAnalyzerPass::identifyIOFuncs(llvm::Module &M) {
+  errs() << "------------------------------------------\n";
+  identifyMMIOStateVars();
+
+  for (Function &F : M) {
+    /* skip init & config funcs */
+    if (_init_config_funcs.find(&F) != _init_config_funcs.end()) 
+      continue;
+
+    if (!_PDG->hasFuncWrapper(F))
+      continue;
+
+    // errs() << "checking " << F.getName().str() << "() ...\n";
+
+    auto *fw = _PDG->getFuncWrapper(F);
+    bool found = false;
+
+    /* Case 1: identify funcs using bus io */
+    for (auto call_i : fw->getCallInsts()) {
+      Function *callee = call_i->getCalledFunction();
+      if (callee == nullptr)
+        continue;
+
+      auto callee_name = callee->getName().str();
+      /* skip no irq reg funcs */
+      if (bus_io_funcs.find(callee_name) != bus_io_funcs.end()) {
+        markFunction(_io_funcs, &F, drvana::FuncType::IO);
+        found = true;
+        break;
+      }
+    }
+
+    if (found)
+      continue;
+
+    /* Case 2: identify funcs using mmio */
+    for (auto load_i : fw->getLoadInsts()) {
+      if (auto gep = dyn_cast<GetElementPtrInst>(load_i->getPointerOperand())) {
+        if (auto gv = dyn_cast<GlobalVariable>(gep->getPointerOperand())) {
+          for (auto mmio_sv : _mmio_sv) {
+            if (mmio_sv->gv == gv && mmio_sv->matchIndiceList(gep)) {
+              Value *user = dyn_cast<Value>(*(gep->user_begin()));
+              if (user == nullptr) {
+                errs() << "User to Value cast fails.\n";
+                continue;
+              }
+
+              int offset = 0; /* offset from mmio base va */
+
+              while (!(isa<StoreInst>(user) || isa<LoadInst>(user))) {
+                if (auto gep_i = dyn_cast<GetElementPtrInst>(user)) {
+                  offset = pdgutils::getGEPAccessFieldOffset(*gep_i);
+                }
+
+                user = dyn_cast<Value>(*(user->user_begin()));
+                  if (user == nullptr) {
+                  errs() << "User to Value cast fails.\n";
+                  break;
+                }
+              }
+
+              if (offset < mmio_sv->mapping_length) {
+                markFunction(_io_funcs, &F, drvana::FuncType::IO);
+                found = true;
+                break;
+              }
+            }
+          }
+
+          if (found)
+            break;
+        }
+      }
+    }
+  }
+
+  /* no need to identify io func callees */
+}
+
+void drvana::DriverAnalyzerPass::identifyUtilityFuncs(llvm::Module &M) {
+  for (Function &F : M) {
+    if (!_PDG->hasFuncWrapper(F))
+      continue;
+    
+    auto *fw = _PDG->getFuncWrapper(F);
+
+    if (fw->getFuncType().empty()) {
+      markFunction(_utility_funcs, &F, drvana::FuncType::UTILITY);
+    }
+  }
+
+  /* no need to identify io func callees since all remaining func are included. */
+}
+
+void drvana::DriverAnalyzerPass::printInitFuncs(void) {
+  errs() << "Init & Config Functions: \n";
+  for (auto f : _init_config_funcs) {
+    errs() << "  " << f->getName().str() << "\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::printExitFuncs(void) {
+  errs() << "Exit Functions: \n";
+  for (auto f : _exit_funcs) {
+    errs() << "  " << f->getName().str() << "\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::printVFSFuncs(void) {
+  errs() << "VFS Functions: \n";
+  for (auto f : _vfs_funcs) {
+    errs() << "  " << f->getName().str() << "\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::printIOFuncs(void) {
+  errs() << "IO Functions: \n";
+  for (auto f : _io_funcs) {
+    errs() << "  " << f->getName().str() << "\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::printIRQHandlers(void) {
+  errs() << "IRQ Handlers: \n";
+  for (auto f : _irq_handlers) {
+    errs() << "  " << f->getName().str() << "\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::printUtilityFuncs(void) {
+  errs() << "Utility Functions: \n";
+  for (auto f : _utility_funcs) {
+    errs() << "  " << f->getName().str() << "\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::printFuncs(void) {
+  errs() << "------------------------------------------\n";
+  printInitFuncs();
+  errs() << "------------------------------------------\n";
+  printExitFuncs();
+  errs() << "------------------------------------------\n";
+  printIRQHandlers();
+  errs() << "------------------------------------------\n";
+  printVFSFuncs();
+  errs() << "------------------------------------------\n";
+  printIOFuncs();
+  errs() << "------------------------------------------\n";
+  printUtilityFuncs();
+}
+
+void drvana::DriverAnalyzerPass::markFunction(std::set<Function *> &set, 
+                                              Function *f, 
+                                              drvana::FuncType t) {
+  if (auto *fw = _PDG->getFuncWrapper(*f)) {
+    // errs() << "Found func warpper for probe func: " 
+    //        << f->getName().str() << "()\n";
+    fw->addFuncType(t);
+
+    set.insert(f);
+  } else {
+    errs() << "No func warpper for exit func: " << f->getName().str() << "\n";
+  }
+}
+
+/**
+ * Iterate through all global vars of M and try to find any function ptrs 
+ * with each name matcheing func_name while belonging to struch named
+ * struct_name.
+ * 
+ * @param M           : module in hand
+ * @param struct_name : name of specified struct type (optional)
+ * @param func_name   : name of specified function (optional)
+ * @param set         : function set to hold identified funcs
+ * @param func_type   : func type marker for identified funcs
+ * 
+ * |---------------|-------------|---------------------------------------------|
+ * |  struct_name  |  func_name  |                  Description                |
+ * |---------------|-------------|---------------------------------------------|
+ * |       0       |      0      | any func ptr                                |
+ * |       0       |      1      | func ptr with name func_name                |
+ * |       1       |      0      | func ptr inside struct struct_name          |
+ * |       1       |      1      | func ptr inside struct_name with func_name  |
+ * |---------------|-------------|---------------------------------------------|
+*/
+int drvana::DriverAnalyzerPass::identifyFuncPtr(
+    llvm::Module &M,
+    const std::string &struct_name,
+    const std::string &func_name,
+    std::set<llvm::Function *> &set,
+    drvana::FuncType func_type)
+{
+  for (auto &global_var : M.getGlobalList()) {
+    // if (global_var.isConstant()) 
+    //   continue;
+    if (!global_var.hasInitializer())
+      continue;
+    
+    DIType *gv_di_type = dbgutils::getGlobalVarDIType(global_var);
+    if (gv_di_type == nullptr)
+      continue;
+
+    // errs() << "-----------------------------------\n";
+    // errs() << dbgutils::getSourceLevelTypeName(*gv_di_type, false) << " "
+    //        << global_var.getName().str() << "\n";
+
+    Constant *init;
+    DIType *final_di_type;
+    DIType *dt;
+    Type *type, *t = global_var.getType();
+
+    /**
+     * Note that global variables in LLVM are always pointers to their 
+     * actual data (dso_local global). This allows for better memory 
+     * management and optimization by the LLVM backend.
+    */
+    if (auto ptr_type = dyn_cast<PointerType>(t)) {
+      Type *ele_type = ptr_type->getPointerElementType();
+
+      if (!ele_type->isStructTy()) {
+        // errs() << "skip none struct type.\n";
+        continue;
+      }
+      
+      if (!dbgutils::isStructType(*gv_di_type)) {
+        if (!dbgutils::isConstantType(*gv_di_type)) {
+          continue;
+        }
+      }
+
+      type = ele_type;
+    }
+
+    /* directly get global var object */
+    init = global_var.getInitializer();
+
+    /* get global var di type */
+    dt = dbgutils::stripMemberTag(*gv_di_type);
+    dt = dbgutils::stripAttributes(*dt);
+    final_di_type = dt;
+
+    /* get obj type */
+    if (auto t = dyn_cast<StructType>(type)) {
+      // errs() << t->getName().str() << "\n";
+      identifyFuncPtrHelper(struct_name, func_name, set, func_type,
+                            init, final_di_type, t, 1);
+    }
+    else
+      errs() << "cast fails.\n";
+  }
+
+  return 0;
+}
+
+static bool isNullInitializer(Constant *C) {
+  if (isa<ConstantAggregateZero>(C)) {
+    return true;
+  } else if (isa<ConstantPointerNull>(C)) {
+    return true;
+  } else if (ConstantInt *CI = dyn_cast<ConstantInt>(C)) {
+    return CI->isZero();
+  } else if (ConstantFP *CFP = dyn_cast<ConstantFP>(C)) {
+    return CFP->isZero();
+  } else if (ConstantArray *CA = dyn_cast<ConstantArray>(C)) {
+    for (unsigned i = 0; i < CA->getNumOperands(); ++i) {
+      if (!isNullInitializer(CA->getOperand(i))) {
+        return false;
+      }
+    }
+    return true;
+  } else if (ConstantStruct *CS = dyn_cast<ConstantStruct>(C)) {
+    for (unsigned i = 0; i < CS->getNumOperands(); ++i) {
+      if (!isNullInitializer(CS->getOperand(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+bool isPaddingArray(ConstantArray *array) {
+  // Check if the array element type is i8
+  if (array->getType()->getElementType()->isIntegerTy(8)) {
+    // Check if the array is undefined (undef)
+    if (isa<UndefValue>(array->getOperand(0))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Handle global vars of struct type, iterate through its fields and nested
+ * structs to identify any assigned function ptr value with @func_name.
+ * 
+ * @param struct_name : name of specified struct type, can be null (optional)
+ * @param func_name   : name of specified function (optional)
+ * @param set         : function set to hold identified funcs
+*/
+int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
+    const std::string &struct_name,
+    const std::string &func_name,
+    std::set<llvm::Function *> &set,
+    drvana::FuncType func_type,
+    llvm::Constant *struct_init, 
+    llvm::DIType *struct_di_type, 
+    llvm::StructType *struct_type,
+    unsigned depth)
+{
+  int ret;
+  // errs() << "Depth: " << depth << "\n";
+  // errs() << "Handling " 
+  //        << dbgutils::getSourceLevelTypeName(*struct_di_type, false) << "\n";
+
+  if (depth >= ProbeSearchDepth 
+      || struct_di_type == nullptr 
+      || struct_init == nullptr) 
+    return 0;
+
+  if (isNullInitializer(struct_init)) {
+    // errs() << dbgutils::getSourceLevelVariableName(*struct_di_type) 
+    //        << " has null initilizer, skip.\n";
+
+    return 0;
+  }
+
+  auto *compType = dyn_cast<DICompositeType>(struct_di_type);
+  if (!compType) {
+    errs() << "DIType is not a DICompositeType.\n";
+    return -1;
+  }
+  const auto &typeArrRef = compType->getElements();
+  int total_padding_num = 0;
+  int cur_padding_num = 0;
+
+  if (struct_type->getNumElements() != typeArrRef.size()) {
+    /* we need to handle compiler added internal paddings */
+    if (struct_type->getNumElements() < typeArrRef.size()) {
+      errs() << "Err: Type num less than DIType num.\n";
+      errs() << "inconsistent struct_type(" << struct_type->getNumElements()
+             << ") and struct_di_type(" << typeArrRef.size() << ") "
+             << dbgutils::getSourceLevelTypeName(*struct_di_type, false)
+             << "\n";
+      return -1;
+    }
+
+    total_padding_num = struct_type->getNumElements() - typeArrRef.size();
+  }
+
+  // errs() << "Handling struct elements total num: " << typeArrRef.size() << "\n";
+
+  for (unsigned i = 0; i < typeArrRef.size(); i++) {
+    /* skip padding array */
+    auto tmp_init = struct_init->getAggregateElement(i + cur_padding_num);
+    if (isa<UndefValue>(tmp_init)) {
+      // errs() << " array i: " << i << "\n";
+      // errs() << "padding array i: " << i + cur_padding_num << "\n";
+
+      cur_padding_num++; /* one padding identified */
+
+      /**
+       * Note that since we take typeArrRef.size() as the loop time,
+       * the final padding array, if any, will alway be skipped.
+      */
+      if (cur_padding_num > total_padding_num) {
+        errs() << "Err: cur_padding_num(" << cur_padding_num << ") "
+               << "more than total_padding_num(" << total_padding_num << ")\n";
+        return -1;
+      }
+    }
+
+    // errs() << "cur i: " << i + cur_padding_num << "\n";
+
+    auto ele_init = struct_init->getAggregateElement(i + cur_padding_num);
+    auto ele_type = struct_type->getElementType(i + cur_padding_num);
+
+    if (auto ele_di_type = dyn_cast<DIType>(typeArrRef[i])) {
+      auto ele_di_type_name 
+            = dbgutils::getSourceLevelVariableName(*ele_di_type);
+      auto struct_di_type_name
+            = dbgutils::getSourceLevelTypeName(*struct_di_type, true);
+
+      if (isNullInitializer(ele_init)) {
+        // errs() << ele_di_type_name << " has null initilizer, skip.\n";
+        continue;
+      }
+
+      // errs() << "Handling element[" << i + cur_padding_num << "]: " 
+      //        << dbgutils::getSourceLevelTypeName(*ele_di_type, false) << " "
+      //        << ele_di_type_name << "\n";
+
+      /* handle function ptr and identify specified func */
+      if (dbgutils::isFuncPointerType(*ele_di_type)) {
+        if ((struct_name.empty() && func_name.empty())
+         || (!struct_name.empty() && func_name.empty() 
+             && struct_di_type_name == struct_name)
+         || (struct_name.empty() && !func_name.empty()
+             && ele_di_type_name == func_name)
+         || (!struct_name.empty() && !func_name.empty()
+             && ele_di_type_name == func_name
+             && struct_di_type_name == struct_name))
+        {
+          Function *f;
+          if (auto *FnPtr = dyn_cast<ConstantExpr>(ele_init)) {
+            if (FnPtr->isCast() && isa<Function>(FnPtr->getOperand(0))) {
+              f = cast<Function>(FnPtr->getOperand(0));
+              // errs() << "." << func_name << "(): " << f->getName().str() << "\n";
+            }
+          } else if (f = dyn_cast<llvm::Function>(ele_init)) {
+            // errs() << "." << func_name << "(): " << f->getName().str() << "\n";
+          }
+
+          markFunction(set, f, func_type);
+        }
+      }
+
+      /* handle nested struct field recursively */
+      if (ele_type->isStructTy()) {
+        // errs() << ele_di_type_name << "\n";
+        // if (auto comp_dt = dyn_cast<DICompositeType>(ele_di_type)) {
+        //   errs() << ele_di_type_name << " is of DICompositeType.\n";
+        // } else if (auto deri_dt = dyn_cast<DIDerivedType>(ele_di_type)) {
+        //   errs() << ele_di_type_name << " is of DIDerivedType.\n";
+        // }
+
+        auto lowest_di_type = dbgutils::getLowestDIType(*ele_di_type);
+
+        if (auto t = dyn_cast<StructType>(ele_type)) {
+          ret = identifyFuncPtrHelper(struct_name, func_name, set, func_type,
+                                      ele_init, lowest_di_type, t, 
+                                      depth + 1);
+        } else {
+          errs() << "cast fails.\n";
+          return -1;
+        }
+      }
+
+      /* handle nested struct ptr field */
+      /**
+       * As for this case, we actually need to do nothing about it. We assume
+       * that all .probe() functions should be explicitly assigned to some sv
+       * fields during compilation time. For struct ops that has ops.probe(),
+       * if there is another struct sv that has a (struct ops *) field, then 
+       * there should be a global var, being part of sv, of type struct ops 
+       * that is covered by the two logics above.
+      */
+
+      /**
+       * Warning: Corner Case
+       * There would be a corner case where .probe() function gets assigned
+       * in init() function. However, such cases would be rare and we will
+       * handle it when encountered.
+      */
+    }
+  }
+
+  return ret;
+}
+
+/* each Function in set has a corresponding FuncWrapper */
+int drvana::DriverAnalyzerPass::identifyRecursiveTypeFuncs (
+    std::set<Function *> &set,
+    drvana::FuncType t) 
+{
+  if (set.empty())
+    return 0;
+
+  std::set<llvm::Function *> checked_funcs = set;
+  std::queue<llvm::Function *> func_queue;
+
+  for (auto f : set) {
+    checked_funcs.insert(f);
+    func_queue.push(f);
+  }
+
+  while (!func_queue.empty()) {
+    Function *func = func_queue.front();
+    func_queue.pop();
+
+    // errs() << "analyzing " << func->getName().str() << "() callees.\n";
+
+    /* get all callee from PDG */
+    if (!_PDG->hasFuncWrapper(*func)) {
+      errs() << "PDG Node does not exist for " << func->getName().str() << "\n";
+      return -1;
+    }
+
+    FunctionWrapper *func_wrapper = _PDG->getFuncWrapper(*func);
+    /* iterate through all call instructions */
+    for (auto call_i : func_wrapper->getCallInsts()) {
+      /**
+       * Since we only have driver code (Ksplit merges driver code together 
+       * with Linux kernel), only invocations on driver internal funcs
+       * has corresponding CallWrapper and we don't concern with external
+       * Linux kernel functions.
+      */
+      CallWrapper *call_wrapper = _PDG->getCallWrapper(*call_i);
+      if (call_wrapper != nullptr) {
+        Function *f = call_wrapper->getCalledFunc();
+
+        if (f != nullptr) {
+          // errs() << "checking " << f->getName().str() << "\n";
+
+          /* skip checked ones */
+          if (checked_funcs.find(f) != checked_funcs.end())
+            continue;
+          
+          /* add callee into final/checked set and push it into work_queue */
+          checked_funcs.insert(f);
+          func_queue.push(f);
+          markFunction(set, f, t);
+
+          // errs() << "init callee: " << f->getName().str() << "()\n";
+        } else {
+          errs() << "invalid Function node.\n";
+          continue;
+        }
+      }
+    }
+  }
+
+  return 0;
+}
+
+/* <mmio mapping func, mapping length param position (0-based)> */
+static std::map<std::string, int> mmio_map_funcs = {
+  {"devm_ioremap", 2},
+};
+
+int drvana::DriverAnalyzerPass::identifyMMIOStateVars() {
+  for (auto f : _init_config_funcs) {
+    for (BasicBlock &BB : *f) {
+      for (Instruction &I : BB) {
+        if (CallInst *call_i = dyn_cast<CallInst>(&I)) {
+          Function *callee = call_i->getCalledFunction();
+          if (callee == nullptr)
+            continue;
+          
+          auto callee_name = callee->getName().str();
+          bool found = false;
+          int length_idx;
+          int mapping_length;
+
+          for (auto i : mmio_map_funcs) {
+            if (i.first == callee_name) {
+              found = true;
+              length_idx = i.second;
+            }
+          }
+
+          if (!found) /* skip no mmio mapping funcs */
+            continue;
+          
+          // errs() << "Handling callee " << callee_name << "() ...\n";
+
+          Value *ret_v = call_i;
+
+          /* retrieve mmio length */
+          if (length_idx >= call_i->getNumArgOperands()) {
+            errs() << "Err: length idx exceeds mmio func param num.\n";
+            return -1;
+          }
+          Value *arg = call_i->getArgOperand(length_idx);
+          Type *arg_type = arg->getType();
+          if (arg_type->isIntegerTy()) {
+            mapping_length = dyn_cast<ConstantInt>(arg)->getValue().getZExtValue();
+          } else {
+            errs() << "Err: mapping length none int type.\n";
+            return -1;
+          }
+
+          /* identify sv fields assigned with mmio va */
+          std::set<llvm::StoreInst *> mmio_store_set;
+          for (auto user : ret_v->users()) { /* all users should be checked */
+            if (isa<StoreInst>(user)) { /* direct store */
+              mmio_store_set.insert(dyn_cast<StoreInst>(user));
+            } else if (isa<CastInst>(user)) { /* handle bitcast inst */
+              auto cast_i = dyn_cast<CastInst>(user);
+              for (auto cast_user : cast_i->users()) {
+                if (isa<StoreInst>(cast_user)) { 
+                  mmio_store_set.insert(dyn_cast<StoreInst>(cast_user));
+                }
+              }
+            } else {
+              errs() << "unknown case: " << user << "\n";
+            }
+          }
+
+          for (auto store_i : mmio_store_set) {
+            if (auto gep = dyn_cast<GetElementPtrInst>
+                              (store_i->getPointerOperand())) 
+            {
+              /**
+               * In LLVM IR, structures are treated as arrays of their fields, 
+               * so i32 4 means the fifth field within the structure regs.
+              */
+              if (auto gv = dyn_cast<GlobalVariable>(gep->getPointerOperand())) 
+              {
+                auto mmio_sv = new MMIOStateVariable(gv, mapping_length);
+
+                for (auto idx = gep->idx_begin(); idx != gep->idx_end(); idx++) {
+                  if (auto i = dyn_cast<ConstantInt>(*idx)){
+                    mmio_sv->addIndice(i->getValue().getZExtValue());
+                  } else {
+                    errs() << "cast fails for gep indice.\n";
+                  }
+                }
+
+                // mmio_sv->print();
+                _mmio_sv.insert(mmio_sv);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return 0;
+}
+
+static RegisterPass<drvana::DriverAnalyzerPass>
+    PDG("drvana", "Driver Analyzer Pass", false, true);
