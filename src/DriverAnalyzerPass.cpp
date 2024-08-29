@@ -1,5 +1,5 @@
-#include "DriverAnalyzerPass.hh"
 #include <llvm/IR/Module.h>
+#include "DriverAnalyzerPass.hh"
 #include "DriverAnalyzerEnums.hh"
 #include "FunctionWrapper.hh"
 #include "ProgramGraph.hh"
@@ -53,11 +53,14 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
 void drvana::DriverAnalyzerPass::identifyInitConfigFuncs(llvm::Module &M)
 {
   /* identify init() functions */
-  for (GlobalAlias &GA : M.aliases()) {
+  for (GlobalAlias &GA : M.aliases()) 
+  {
     // Check if the alias is for module_init
     /* This applies to both module_init() and subsys_initcall() */
-    if (GA.getName() == "init_module") {
-      if (Function *F = dyn_cast<Function>(GA.getAliasee())) {
+    if (GA.getName() == "init_module") 
+    {
+      if (Function *F = dyn_cast<Function>(GA.getAliasee())) 
+      {
         std::string init_func_name = F->getName().str();
         init_func_name = pdgutils::stripFuncNameVersionNumber(init_func_name);
         // errs() << "module_init function: " << init_func_name << "\n";
@@ -74,12 +77,16 @@ void drvana::DriverAnalyzerPass::identifyInitConfigFuncs(llvm::Module &M)
   identifyRecursiveTypeFuncs(_init_config_funcs, drvana::FuncType::INIT);
 }
 
-void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M) {
+void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M) 
+{
   /* identify exit() functions */
-  for (GlobalAlias &GA : M.aliases()) {
+  for (GlobalAlias &GA : M.aliases()) 
+  {
     // Check if the alias is for module_exit
-    if (GA.getName() == "cleanup_module") {
-      if (Function *F = dyn_cast<Function>(GA.getAliasee())) {
+    if (GA.getName() == "cleanup_module") 
+    {
+      if (Function *F = dyn_cast<Function>(GA.getAliasee())) 
+      {
         std::string exit_func_name = F->getName().str();
         exit_func_name = pdgutils::stripFuncNameVersionNumber(exit_func_name);
         // errs() << "module_exit function: " << exit_func_name << "\n";
@@ -100,8 +107,10 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 {
   bool has_initializer;
   bool is_struct_type;
+
   // print all global vars
-  for (auto &global_var : M.getGlobalList()) {
+  for (auto &global_var : M.getGlobalList()) 
+  {
     if (global_var.isConstant())
       continue;
 

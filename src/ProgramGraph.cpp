@@ -21,7 +21,7 @@ void drvana::ProgramGraph::build(Module &M)
   // build node for global variables
   for (auto &global_var : M.getGlobalList())
   {
-    auto global_var_type = global_var.getType();
+    // auto global_var_type = global_var.getType();
     if (global_var.isConstant())
       continue;
     // if (!global_var_type->isPointerTy() && !global_var_type->isStructTy())

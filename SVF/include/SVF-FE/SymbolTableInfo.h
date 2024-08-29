@@ -99,7 +99,7 @@ private:
 protected:
     /// Constructor
     SymbolTableInfo(void) :
-        modelConstants(false), maxStruct(nullptr), maxStSize(0), mod(nullptr), totalSymNum(0)
+        modelConstants(false), maxStruct(nullptr), mod(nullptr), maxStSize(0), totalSymNum(0)
     {
     }
 

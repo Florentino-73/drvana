@@ -4,9 +4,9 @@ Printing Tree for [struct i2c_client**] []
     [struct i2c_client] [i2c_client] (0) 
 
 
-Printing Tree for [struct lock_class_key*] [lock_class_key] 
-[struct lock_class_key*] [lock_class_key] (1) (null type)
-  [struct lock_class_key] [lock_class_key] (0) 
+Printing Tree for [unsigned int*] [unsigned int] 
+[unsigned int*] [unsigned int] (1) (null type)
+  [unsigned int] [unsigned int] (7) 
 
 
 Printing Tree for [struct reg_wrapper**] [] 
@@ -90,9 +90,9 @@ Printing Tree for [struct irqaction_wrapper1*] [irqaction_wrapper1]
   [struct irqaction_wrapper1] [irqaction_wrapper1] (0) 
 
 
-Printing Tree for [unsigned int*] [unsigned int] 
-[unsigned int*] [unsigned int] (1) (null type)
-  [unsigned int] [unsigned int] (7) 
+Printing Tree for [struct lock_class_key*] [lock_class_key] 
+[struct lock_class_key*] [lock_class_key] (1) (null type)
+  [struct lock_class_key] [lock_class_key] (0) 
 
 
 Printing Tree for [struct class**] [] 
@@ -147,8 +147,8 @@ Printing Type Tree for [struct i2c_client**] []
   [struct i2c_client] [i2c_client] (0)
 
 
-Printing Type Tree for [struct lock_class_key*] [lock_class_key] 
-[struct lock_class_key] [lock_class_key] (0)
+Printing Type Tree for [unsigned int*] [unsigned int] 
+[unsigned int] [unsigned int] (7)
 
 
 Printing Type Tree for [struct reg_wrapper**] [] 
@@ -200,8 +200,8 @@ Printing Type Tree for [struct irqaction_wrapper1*] [irqaction_wrapper1]
 [struct irqaction_wrapper1] [irqaction_wrapper1] (0)
 
 
-Printing Type Tree for [unsigned int*] [unsigned int] 
-[unsigned int] [unsigned int] (7)
+Printing Type Tree for [struct lock_class_key*] [lock_class_key] 
+[struct lock_class_key] [lock_class_key] (0)
 
 
 Printing Type Tree for [struct class**] [] 

@@ -39,6 +39,7 @@ void drvana::ControlFlowGraph::connectControlFlowEdges(Module &M)
         }
       }
     }
+
     // for all possibly called function, connect the call instruction
     // with the first instruction in the called function
     // else connect the instruction with the next inst
@@ -87,6 +88,7 @@ std::set<drvana::Node *> drvana::ControlFlowGraph::searchCallNodes(drvana::Node 
   std::set<Node *> ret;
   std::queue<Node*> node_q;
   std::set<Node*> seen_nodes;
+
   node_q.push(&start_node);
   seen_nodes.insert(&start_node);
   while (!node_q.empty())
@@ -121,10 +123,13 @@ std::set<Instruction *> drvana::ControlFlowGraph::computeNodesBetweenPoints(Inst
 {
   std::queue<Node*> node_q;
   std::set<Node*> seen_nodes;
+
   auto start_node = _val_node_map[&start];
   node_q.push(start_node);
   seen_nodes.insert(start_node);
-  while (!node_q.empty())
-  {
-  }
+  while (!node_q.empty()) {}
+
+  // make compiler happy
+  std::set<Instruction *> res;
+  return res;
 }

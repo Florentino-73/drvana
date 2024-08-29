@@ -12,4 +12,3 @@ libdrvana.so:
 clean:
 	@echo Cleaning up...
 	@rm -rf $(ODIR)
-
