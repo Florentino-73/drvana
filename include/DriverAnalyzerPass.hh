@@ -17,10 +17,15 @@ namespace drvana
   {
     public:
       static char ID;
+
       DriverAnalyzerPass(): llvm::ModulePass(ID){};
+
       bool runOnModule(llvm::Module &M) override;
+
       void getAnalysisUsage(llvm::AnalysisUsage &AU) const override;
+
       llvm::StringRef getPassName() const override { return "Driver Analyzer"; }
+
       void identifyStateVars(llvm::Module &M);
       void identifyInitConfigFuncs(llvm::Module &M);
       void identifyExitFuncs(llvm::Module &M);
@@ -37,22 +42,28 @@ namespace drvana
       static unsigned int ProbeSearchDepth;
 
       int buildTreeForGlobalVar(llvm::Module &M);
+     
       int expandNode(
           TreeNode *node,
           llvm::DIType *di_type = nullptr);
+
       int expandStructPtrNode( /* gep-based expansion */
           TreeNode *value_node,
           llvm::DIType *di_type = nullptr);
+
       int expandStructPtrNodeWithGep(
           TreeNode *cur_node,
           llvm::GetElementPtrInst *gep_i,
           std::set<TreeNode *> *leaf_nodes);
+
       int expandNonStructPtrNode( /* load-based expansion */
           TreeNode *value_node,
           llvm::DIType *di_type = nullptr);
+
       void addValueToTreeNode(
           TreeNode *tree_node, 
           llvm::Value *v);
+
       void printGlobalVarTrees(llvm::Module &M);
 
       drvana::Tree *retrieveGVStructTree(llvm::GlobalVariable *gv);
@@ -81,6 +92,7 @@ namespace drvana
           const std::string &func_name,
           std::set<llvm::Function *> &set,
           drvana::FuncType t);
+
       int identifyFuncPtrHelper(
           const std::string &struct_name,
           const std::string &func_name,
@@ -90,9 +102,11 @@ namespace drvana
           llvm::DIType *struct_di_type, 
           llvm::StructType *struct_type,
           unsigned depth);
+
       int identifyRecursiveTypeFuncs(
           std::set<llvm::Function *> &set,
           drvana::FuncType t);
+          
       void markFunction(std::set<llvm::Function *> &set,
                         llvm::Function *f, drvana::FuncType t);
       
