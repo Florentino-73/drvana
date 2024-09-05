@@ -266,18 +266,21 @@ DIType *drvana::dbgutils::getLowestDIType(DIType &dt)
   return current_dt;
 }
 
+// 移除类型特性（如 typedef、const 和 volatile）
 DIType *drvana::dbgutils::stripAttributes(DIType &dt)
 {
   DIType *current_dt = &dt;
   assert(current_dt != nullptr && "cannot strip attr on null di type!");
   auto type_tag = dt.getTag();
   
+  // 对于三种特定的派生类型，循环递归处理
   while (type_tag == dwarf::DW_TAG_typedef ||
          type_tag == dwarf::DW_TAG_const_type ||
          type_tag == dwarf::DW_TAG_volatile_type)
   {
     if (DIDerivedType *didt = dyn_cast<DIDerivedType>(current_dt))
     {
+      // 循环直到当前类型的基础类型为空返回
       DIType *baseTy = didt->getBaseType();
       if (baseTy == nullptr)
         return current_dt;
@@ -287,6 +290,7 @@ DIType *drvana::dbgutils::stripAttributes(DIType &dt)
     }
   }
 
+  // 最终返回最底层的基础类型
   return current_dt;
 }
 

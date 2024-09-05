@@ -27,18 +27,26 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
     return false;
   }
 
+  // 标识初始化配置函数
   identifyInitConfigFuncs(M);
 
+  // 标识驱动状态变量
   identifyStateVars(M);
-
+   
+  // 构建并打印全局变量树
   buildTreeForGlobalVar(M);
   printGlobalVarTrees(M);
 
+  // 分析全局变量的外部函数访问状态
   analyzeGlobalVarExternalFuncAccessStatus(M);
+  
+  // 分析全局变量的数据访问状态
   analyzeGlobalVarDataAccessStatus(M);
 
+  // 打印全局变量类型树访问状态
   printGlobalVarTypeTreeAccessStatus();
 
+  // 识别驱动程序各类函数
   // identifyExitFuncs(M);
   // identifyIRQHandlers(M);
   // identifyVFSFuncs(M);
@@ -107,14 +115,14 @@ void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M)
 
 void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 {
-  bool has_initializer = global_var.hasInitializer();
-  bool is_struct_type = global_var.getValueType()->isStructTy();
-
   // print all global vars
   for (auto &global_var : M.getGlobalList()) 
   {
     if (global_var.isConstant())
       continue;
+
+    bool has_initializer = global_var.hasInitializer();
+    bool is_struct_type = global_var.getValueType()->isStructTy();
 
     auto global_var_name = global_var.getName().str();
     DIType *global_var_di_type = dbgutils::getGlobalVarDIType(global_var);
@@ -151,11 +159,14 @@ static void inline printIndent(int times)
     errs() << "  ";
 }
 
+// 将一个值变量添加到树节点中
 void drvana::DriverAnalyzerPass::addValueToTreeNode(
     drvana::TreeNode *tree_node, 
     llvm::Value *v)
 {
   /* create a new value-tree reverse map entry for new value */
+  // 一个TreeNode节点中维护了一个_values的map存储值-节点的映射
+  // 检查新值是否存在该映射中并更新映射
   if (tree_node->getValues().find(v) == tree_node->getValues().end()) 
   {
     _v_tn_reverse_map.insert(std::make_pair(v, tree_node));
@@ -173,30 +184,50 @@ void drvana::DriverAnalyzerPass::addValueToTreeNode(
  * Note that this function may be invoked for multiple times for a single
  * leaf node since there are multiple gep inst operating on the same field.
  * Therefore, we do not do futher leaf node expansion (ptr type) until all
- * addr var users (all gep inst) have been examined and the whole (sub)tree
+ * addr var users (all gep inst) have been examined and the whole (sub) tree
  * construction finishes.
-*/
+ * 
+ * 此函数的主要目的是
+ * 1) 根据值节点的 val users 扩展结构体指针类型的树节点
+ * 2) 添加 gep inst 作为叶节点的值
+ * 
+ * 由于有多个 gep inst 对同一字段进行操作，因此可能对单个叶节点多次调用此函数。
+ * 因此，在检查完所有 addr var users（所有 gep inst）并且整个（子）树构造完成之前，我们
+ * 不会进行进一步的叶节点扩展（ptr 类型）。
+ */
 int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
     TreeNode *cur_node,
     llvm::GetElementPtrInst *gep_i,
     std::set<TreeNode *> *leaf_nodes)
 {
+
+  // 根据 GetElementPtrInst (GEP) 指令来扩展结构体指针的节点树 (TreeNode)。
+  // 通过遍历 GEP 指令的索引列表来访问结构体中的特定元素，并根据需要创建新的子节点。
+  // 最后，将 GEP 指令所指向的最终节点添加到 leaf_nodes 集合中。 
   DIType *cur_dt = cur_node->getDIType();
   TreeNode *child_node = nullptr;
 
   /** 
    * traverse struct subtree following indice list, create any nodes 
    * if encountering a missing one.
-  */
+   * 按照索引列表遍历结构子树，如果遇到缺失节点则创建节点。
+   */
+  // GEP 指令的第一个索引通常是偏移量或者数组索引，在结构体的情况下可以忽略
   auto idx = gep_i->idx_begin();
   idx++; /* skip first indice */
 
+  // 指向 GEP 指令索引列表中的最后一个元素，用于标记叶节点
   auto leaf_idx = gep_i->idx_end();
   leaf_idx--;
 
   /* handle all internal nodes which are assured of struct type */
   for (; idx != gep_i->idx_end(); idx++) 
   {
+    /*
+    * 遍历索引：对于 GEP 指令中的每个索引，确定当前结构体的哪个元素需要被访问。
+    * 如果 cur_node 已经有与当前索引对应的子节点，则将 cur_node 更新为这个子节点，并继续遍历。
+    * 如果没有对应的子节点，解析当前节点的调试信息 (DIType)，并为缺失的元素创建新节点，然后更新 cur_node。
+    */
     if (auto i = dyn_cast<ConstantInt>(*idx)) 
     {
       int ele_i = i->getValue().getZExtValue(); /* ele pos in struct def */
@@ -213,6 +244,8 @@ int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
         DIType *current_dt = cur_dt;
 
         /* never modify DIType of cur node */
+        // 通过 dbgutils::stripMemberTag 和 dbgutils::stripAttributes 清除不必要的调试信息标签
+        // 确保 DIType 是一个 DICompositeType，并检索子元素的 DIType。
         current_dt = dbgutils::stripMemberTag(*current_dt);
         current_dt = dbgutils::stripAttributes(*current_dt);
 
@@ -287,10 +320,18 @@ int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
  *    value users, including nested structs and elements.
  * 2) a further child node expansion only happens on value nodes.
  * 
- * Note that both expand funcs (for struct type or ptr type) is responsible
- * for 1) new tree node creation as well as 2) existing tree node value
- * updating.
-*/
+ * Note that both expand funcs (for struct type or ptr type) is responsible for 
+ * 1) new tree node creation as well as 2) existing tree node value updating.
+ * 
+ * 根据结构类型信息 (子节点) 展开结构 ptr 类型的节点以及值节点 (当前节点) 的使用者 [users()] 信息。
+ * 
+ * 结构类型的节点应
+ * 1) 为与某些值使用者相关联的所有内部元素创建节点，包括嵌套结构和元素。
+ * 2) 进一步的子节点扩展仅发生在值节点上。
+ *
+ * 请注意，两个扩展函数（针对结构类型或 ptr 类型）都负责
+ * 1) 创建新树节点以及 2) 现有树节点值更新。
+ */
 int drvana::DriverAnalyzerPass::expandStructPtrNode(
     TreeNode *value_node,
     DIType *di_type)
@@ -305,22 +346,29 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
    * info loss for some value node of struct ptr. Therefore, we create
    * a type node for struct ptr value node which has no values for any
    * struct ptr value node.
+   * 
+   * 我们最初的设计是，只有当有 gep inst 的调用时，struct ptr 的值节点才会被扩展。
+   * 然而，这样的设计会导致 struct ptr 的某些值节点的类型信息丢失。因此，我们为 
+   * struct ptr 值节点创建了一个类型节点，该节点没有任何 struct ptr 值节点的值。
    */
 
   /* Expand or update the current struct ptr value node */
 
   /* fetch child node if there is */
+  // 获取当前值节点的子结点
   if (value_node->numOfChild() == 1) 
   {
     child_node = value_node->getChildNodes()[0];
   } 
   else if (value_node->numOfChild() > 1) 
   {
+    // 如果有多个子节点，则认为节点已损坏
     errs() << "Err: corrupted value node with multiple child nodes.\n";
     return -1;
   }
 
   /* no existing child node, create a new one */
+  // 没有子结点，则新建一个：child_dt -> child_node
   if (child_node == nullptr) 
   {
     /* value node and child type info has been validated, no need here */
@@ -342,7 +390,12 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
            * DIDerivedType. Therefore, we need to strip those tags on node
            * expansion without modifying the current node's (value node) 
            * type info.
+           * 为了以一致的方式打印结构元素名称，我们保留了结构元素的直接 DIType* 或仍包含一些
+           * llvm 标签的 typedef，从而使直接 DIType* 成为 DIDerivedType。因此，我们需要
+           * 在节点扩展时删除这些标签，而无需修改当前节点（值节点）的类型信息。
            */
+
+          // 获取子节点的基础类型
           child_dt = value_dt;
           child_dt = dbgutils::stripMemberTag(*child_dt);
           child_dt = dbgutils::stripAttributes(*child_dt);
@@ -352,7 +405,6 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
             errs() << "get ptr type derived DIType fails.\n";
             return -1;
           }
-
           child_dt = (dyn_cast<DIDerivedType>(child_dt))->getBaseType();
         } 
         else 
@@ -373,6 +425,7 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
         return -1;
       }
     } 
+
     else 
     {
       errs() << "Err: null child node type info.\n";
@@ -394,12 +447,19 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
   }
 
   /**
-   * Expand struct type node by creating 1) nested struct type nodes and 
+   * Expand struct type node by creating 
+   * 1) nested struct type nodes and 
    * 2) value leaf nodes.
+   * 
+   * 通过创建以下内容来扩展结构类型节点：
+   * 1) 嵌套结构类型节点
+   * 2) 值叶节点
    */
+
   std::set<TreeNode *> leaf_nodes;
   leaf_nodes.clear();
 
+  // 通过检查 value_node 的 GEP 指令 user ，扩展或创建必要的子节点。
   for (auto value : value_node->getValues()) 
   {
     /* check its usage info and create child nodes if necessary */
@@ -421,10 +481,24 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
    * 
    * Note that the corresponding type of the final leaf nodes won't be of 
    * struct type. They shall be of either ptr types or regular types.
+   * 
+   * 在结构体类型节点扩展之后，叶节点既包含 gep-ed ptr 值，也包含它们指向的值类型。因此，
+   * 我们需要通过创建一个具有值节点类型的新子节点并清除值节点的类型信息来拆分叶节点。
+   *
+   * 请注意，最终叶节点的对应类型不会是结构体类型。它们应该是 ptr 类型或常规类型。
    */
+
   for (auto leaf_node : leaf_nodes) 
   {
     TreeNode *type_node = nullptr;
+
+    /*
+    * 创建新类型节点：对于每个叶节点，如果它有调试信息但没有子节点，则清除它的类型信息，并创建
+    一个新类型节点作为其子节点。
+    * 更新叶节点：如果叶节点没有类型信息但有一个子节点，则将该子节点作为类型节点进行更新。
+    * 处理 Load 指令：对于每个叶节点，检查其用户是否为 LoadInst，并将这些用户值添加到类型节点中。
+    * 进一步扩展：如果类型节点中存在值，则递归调用 expandNode 进一步扩展节点。
+    */
 
     /* create new type node only for newly created leaf nodes */
     if (leaf_node->getDIType() && leaf_node->numOfChild() == 0) 
@@ -444,8 +518,7 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
       /* add new type node as leaf node's child */
       leaf_node->insertChildNode(type_node);
     } 
-    else if (leaf_node->getDIType() == nullptr 
-               && leaf_node->numOfChild() == 1) 
+    else if (leaf_node->getDIType() == nullptr && leaf_node->numOfChild() == 1) 
     {
       /* update existing leaf nodes */
       type_node = leaf_node->getChildNodes()[0];
@@ -504,12 +577,14 @@ int drvana::DriverAnalyzerPass::expandNonStructPtrNode(
   // }
 
   /**
-   * Non-struct ptr includes 1) type of ptrs to non-struct type and 
+   * Non-struct ptr includes 
+   * 1) type of ptrs to non-struct type
    * 2) regular type. 
   */
   std::set<Value *> child_values;
   child_values.clear();
 
+  // 对每个值的user进行检查，如果user是一个 LoadInst 指令，将其添加到 child_values 集合中。
   for (auto value : value_set) 
   {
     for (auto user : value->users()) 
@@ -548,13 +623,13 @@ int drvana::DriverAnalyzerPass::expandNonStructPtrNode(
   if (child_node == nullptr) 
   {
     /* value node and child type info has been validated, no need here */
-
     if (di_type) 
     {
       child_dt = di_type;
     } 
     else 
-    { /* get child type info */
+    { 
+      /* get child type info */
       if (auto value_dt = value_node->getDIType()) 
       {
         if (dbgutils::isPointerType(*value_dt)) 
@@ -629,43 +704,41 @@ int drvana::DriverAnalyzerPass::expandNonStructPtrNode(
  * 
  * This function can only be applied to value nodes, since type nodes for 
  * nested struct types are not expanded themselves.
-*/
+ * 
+ * 根据子节点是否为结构类型来扩展节点。
+ * 
+ * 此函数只能应用于值节点，因为嵌套结构类型的类型节点本身不会扩展。
+ */
 int drvana::DriverAnalyzerPass::expandNode(
     TreeNode *value_node,
     DIType *di_type) 
 {
   /* dispatch func, validate node state in specific expansion funcs */
-
   DIType *value_dt = value_node->getDIType();
   DIType *child_dt = di_type;
 
+  // 根据子结点是否为结构体类型调用不同的expand函数
   if (value_dt == nullptr && child_dt) 
   {
+    // 对根节点的扩展
     /* this case shall only be used for root node expansion */
-    if (dbgutils::isStructType(*child_dt)) 
-    { 
-      /* struct type */
-      expandStructPtrNode(value_node, child_dt);
-    } 
-    else 
-    { 
-      /* non-struct type */
-      expandNonStructPtrNode(value_node, child_dt);
-    }
+    if (dbgutils::isStructType(*child_dt)) /* struct type */    
+      expandStructPtrNode(value_node, child_dt); 
+   
+    else /* non-struct type */     
+      expandNonStructPtrNode(value_node, child_dt); 
   } 
+
   else if (value_dt && child_dt == nullptr) 
   {
-    if (dbgutils::isStructPointerType(*value_dt)) 
-    { 
-      /* struct type */
-      expandStructPtrNode(value_node);
-    } 
-    else 
-    { 
-      /* non-struct type */
-      expandNonStructPtrNode(value_node);
-    }
+    // 已有类型的节点扩展
+    if (dbgutils::isStructPointerType(*value_dt)) /* struct type */
+      expandStructPtrNode(value_node); 
+    
+    else /* non-struct type */
+      expandNonStructPtrNode(value_node); 
   } 
+
   else 
   {
     errs() << "Err: invalid value node type and child node type info.\n";
@@ -678,7 +751,7 @@ int drvana::DriverAnalyzerPass::expandNode(
 /** 
  * Note that in drvana, we build a tree for all non-constant global vars
  * including those of regular types like int. For gvs of various types, we
- * choose different tree build strategies accordingly, shown as follows,
+ * choose different tree build strategies accordingly, shown as follows.
  * 
  * Note that in llvm, a value is reperented as a ptr of its type.
  * Therefore, we represent each gv with value-type tree with each node
@@ -690,34 +763,55 @@ int drvana::DriverAnalyzerPass::expandNode(
  * All leaf nodes of the final tree shall be type nodes.
  * 
  * Note that expand node funcs also take care of value update propagation.
-*/
+ * 
+ * 在 drvana 中，我们为所有非常量全局变量构建树，包括 int 等常规类型的变量。
+ * 对于不同类型的 gv，我们相应地选择不同的树构建策略，如下所示。
+ * 
+ * 在 llvm 中，值被视为其类型的 ptr。因此，我们用值类型树表示每个 gv，每个节点记录其值
+ * 信息以及类型信息。如果树节点具有类型信息，则它是类型节点，否则它是值节点（主要用于结构
+ * 类型展开）。对于值节点（无类型信息），它是其子节点类型的 ptr。
+ 
+ * 最终树的所有叶节点都应为类型节点。
+ 
+ * 请注意，扩展节点函数还负责值更新传播。
+ */
 int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M) 
 {
   for (auto gv : _global_vars)   
   {
+    // 获取全局变量调试信息类型
     DIType *gv_di_type = dbgutils::getGlobalVarDIType(*gv);
     if (gv_di_type == nullptr)
       continue;
 
     errs() << "-----------------------------------\n";
     errs() << "Building tree for "
-           << dbgutils::getSourceLevelTypeName(*gv_di_type) << " "
-           << gv->getName().str() << "\n";
+           << dbgutils::getSourceLevelTypeName(*gv_di_type) 
+           << " " << gv->getName().str() << "\n";
 
-    /* unwind typedef alike drived types */
+    /* unwind typedef alike derived types */
+    // 展开派生类型(e.g. typedef)，获取原始类型
     gv_di_type = dbgutils::stripAttributes(*gv_di_type);
 
     /* value-type tree starting point */
+    /*
+      以该全局变量为根节点建树，包括三个步骤：
+      1.创建新的树结构及根节点
+      2.将全局变量的值添加到根节点
+      3.将复杂类型的成员展开，形成子结点
+     */
     Tree *gv_dt_tree = new Tree(*gv); /* gv as base value */
     TreeNode *root_node = new TreeNode(nullptr, 0, nullptr, gv_dt_tree, 
                                         GraphNodeType::GLOBAL_TYPE);
+    
     gv_dt_tree->setRootNode(*root_node);
-
+    
     addValueToTreeNode(root_node, gv);
-
+    
     expandNode(root_node, gv_di_type);
 
     /* maintain tree info */
+    // 标记树的类型，并存储到对应的数据结构中
     gv_dt_tree->markTreeAsGlobalVariableTree();
     _gv_tree_map.insert(std::make_pair(gv, gv_dt_tree));
   }
@@ -834,7 +928,7 @@ drvana::TreeNode* drvana::DriverAnalyzerPass::retrieveGVStructTreeNode(
 }
 
 /* get node's access tag according to its values */
-/** 
+/*
  * Note that forward tracing is always simpler than backward tracing and
  * this is why we start from struct element address variables to identify
  * 1) read, 2) write, and 3) call_arg tags. For return access 

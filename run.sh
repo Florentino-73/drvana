@@ -13,5 +13,6 @@ DRV_DIR="${BASE_DIR}/drivers"
  
 # driver bitcode file 
 DRIVER_BC="${DRV_DIR}/demodrv/demo_drv.ko.bc"
+# DRIVER_BC="${DRV_DIR}/dm-zero/dm-zero_drv.ko.bc"
 
 ${LLVM_OPT} -f -load ${DRVANA} -drvana < ${DRIVER_BC}

@@ -2,6 +2,7 @@
 
 using namespace llvm;
 
+// 拷贝构造函数
 drvana::TreeNode::TreeNode(const TreeNode &tree_node) : Node(tree_node.getNodeType())
 {
   _func = tree_node.getFunc();
@@ -9,6 +10,7 @@ drvana::TreeNode::TreeNode(const TreeNode &tree_node) : Node(tree_node.getNodeTy
   _node_type = tree_node.getNodeType();
 }
 
+/* 调试信息类型、深度、父节点、树对象、节点类型 */
 drvana::TreeNode::TreeNode(DIType *di_type, int depth, TreeNode *parent_node, Tree *tree, GraphNodeType node_type) : Node(node_type)
 {
   _node_di_type = di_type;
@@ -19,6 +21,7 @@ drvana::TreeNode::TreeNode(DIType *di_type, int depth, TreeNode *parent_node, Tr
     _func = parent_node->getFunc();
 }
 
+/* 函数、调试信息类型、深度、父节点、树对象和节点类型 */
 drvana::TreeNode::TreeNode(Function &f, DIType *di_type, int depth, TreeNode *parent_node, Tree *tree, GraphNodeType node_type) : Node(node_type)
 {
   _node_di_type = di_type;
@@ -77,6 +80,7 @@ void drvana::TreeNode::computeDerivedAddrVarsFromParent()
     return;
   if (!_node_di_type)
     return;
+    
   // where parent or grandparent node is used
   std::unordered_set<llvm::Value *> base_node_addr_vars;
   // handle struct pointer
@@ -243,26 +247,32 @@ void drvana::Tree::print(llvm::raw_fd_ostream &output_file)
   output_file << "\n\n";
 }
 
-void drvana::TreeNode::print(llvm::raw_fd_ostream &output_file) {
+void drvana::TreeNode::print(llvm::raw_fd_ostream &output_file) 
+{
   DIType *dt = nullptr;
   bool extra_star = false;
 
-  if (_node_di_type == nullptr) {
-    if (_children.empty()) {
+  if (_node_di_type == nullptr) 
+  {
+    if (_children.empty()) 
+    {
       errs() << "Err: cannot derive node type info.\n";
       return;
     }
 
     dt = _children[0]->getDIType();
     extra_star = true;
-  } else {
+  } 
+  else 
+  {
     dt = _node_di_type;
   }
 
   auto type_name = dbgutils::getSourceLevelTypeName(*dt);
   auto var_name = dbgutils::getSourceLevelVariableName(*dt);
 
-  for (int i = 0; i < _depth; i++) {
+  for (int i = 0; i < _depth; i++) 
+  {
     output_file << "  ";
   }
 
@@ -272,7 +282,8 @@ void drvana::TreeNode::print(llvm::raw_fd_ostream &output_file) {
               << (extra_star ? "(null type)" : "")
               << "\n";
 
-  for (auto child : _children) {
+  for (auto child : _children) 
+  {
     child->print(output_file);
   }
 }
@@ -291,19 +302,24 @@ void drvana::Tree::print()
   errs() << "\n\n";
 }
 
-void drvana::TreeNode::print() {
+void drvana::TreeNode::print() 
+{
   DIType *dt = nullptr;
   bool extra_star = false;
 
-  if (_node_di_type == nullptr) {
-    if (_children.empty()) {
+  if (_node_di_type == nullptr) 
+  {
+    if (_children.empty()) 
+    {
       errs() << "Err: cannot derive node type info.\n";
       return;
     }
 
     dt = _children[0]->getDIType();
     extra_star = true;
-  } else {
+  } 
+  else 
+  {
     dt = _node_di_type;
   }
 
@@ -316,7 +332,8 @@ void drvana::TreeNode::print() {
          << "] [" << var_name << "] (" 
          << this->getValues().size() << ")\n";
 
-  for (auto child : _children) {
+  for (auto child : _children) 
+  {
     child->print();
   }
 }
