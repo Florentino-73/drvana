@@ -316,7 +316,6 @@ AliasResult BVDataPTAImpl::alias(NodeID node1, NodeID node2)
  */
 AliasResult BVDataPTAImpl::alias(const PointsTo& p1, const PointsTo& p2)
 {
-
     PointsTo pts1;
     expandFIObjs(p1,pts1);
     PointsTo pts2;

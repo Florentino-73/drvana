@@ -39,13 +39,23 @@ void drvana::FunctionWrapper::buildFormalTreeForArgs()
   {
     DILocalVariable* di_local_var = getArgDILocalVar(*arg);
     AllocaInst* arg_alloca_inst = getArgAllocaInst(*arg);
+    
+    // 缺少调试信息
     if (di_local_var == nullptr || arg_alloca_inst == nullptr)
     {
-      errs() << "empty di local var: " << _func->getName().str() << (di_local_var == nullptr) << " - " << (arg_alloca_inst == nullptr) << "\n";
+      errs() << "empty di local var: " << _func->getName().str() 
+      << (di_local_var == nullptr) << " - " << (arg_alloca_inst == nullptr) 
+      << "\n";
       continue;
     }
+
     Tree *arg_formal_in_tree = new Tree(*arg);
-    TreeNode *formal_in_root_node = new TreeNode(*_func, di_local_var->getType(), 0, nullptr, arg_formal_in_tree, GraphNodeType::FORMAL_IN);
+    TreeNode *formal_in_root_node = new TreeNode(*_func, 
+                                                  di_local_var->getType(), 
+                                                  0, 
+                                                  nullptr, 
+                                                  arg_formal_in_tree, 
+                                                  GraphNodeType::FORMAL_IN);
     formal_in_root_node->setDILocalVariable(*di_local_var);
     auto addr_taken_vars = pdgutils::computeAddrTakenVarsFromAlloc(*arg_alloca_inst);
     for (auto addr_taken_var : addr_taken_vars)
@@ -55,11 +65,12 @@ void drvana::FunctionWrapper::buildFormalTreeForArgs()
     arg_formal_in_tree->setRootNode(*formal_in_root_node);
     arg_formal_in_tree->build();
     _arg_formal_in_tree_map.insert(std::make_pair(arg, arg_formal_in_tree));
+    
     // build formal_out tree by copying fromal_in tree
-
     Tree* formal_out_tree = new Tree(*arg_formal_in_tree);
     formal_out_tree->setBaseVal(*arg);
     TreeNode* formal_out_root_node = formal_out_tree->getRootNode();
+
     // copy address variables
     for (auto addr_var : formal_in_root_node->getAddrVars())
     {

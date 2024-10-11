@@ -31,15 +31,19 @@ namespace drvana
     CallWrapperMap &getCallWrapperMap() { return _call_wrapper_map; }
     NodeDIMap &getNodeDIMap() { return _node_di_type_map; }
     GlobalVarTreeMap &getGlobalVarTreeMap() { return _global_var_tree_map; }
+
     void build(llvm::Module &M) override;
     bool hasFuncWrapper(llvm::Function &F) { return _func_wrapper_map.find(&F) != _func_wrapper_map.end(); }
     bool hasCallWrapper(llvm::CallInst &ci) { return _call_wrapper_map.find(&ci) != _call_wrapper_map.end(); }
+
     FunctionWrapper *getFuncWrapper(llvm::Function &F) { return _func_wrapper_map[&F]; }
     CallWrapper *getCallWrapper(llvm::CallInst &ci) { return _call_wrapper_map[&ci]; }
+    
     void bindDITypeToNodes(llvm::Module &M);
     llvm::DIType *computeNodeDIType(Node &n);
     void addTreeNodesToGraph(Tree &tree);
     void addFormalTreeNodesToGraph(FunctionWrapper &func_w);
+
     std::set<llvm::Value *> &getAllocators() { return _allocators; }
     std::set<llvm::Value *> &getDeallocators() { return _deallocators; }
     

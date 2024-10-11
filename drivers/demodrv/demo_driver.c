@@ -178,7 +178,6 @@ struct reg_wrapper {
 
 struct regs demo_regs;
 struct reg_wrapper reg_wrapper;
-
 struct reg_wrapper *malloc_reg_wrapper;
 
 // Probe function
@@ -259,11 +258,12 @@ static int example_probe(struct platform_device *pdev)
     return 0;
 }
 
-void mmio_func1() {
+void mmio_func1() 
+{
     malloc_reg_wrapper->a = 1;
     malloc_reg_wrapper->b = 2;
-    malloc_reg_wrapper->regs.reg_char_ptr1 = 0x001;
 
+    malloc_reg_wrapper->regs.reg_char_ptr1 = 0x001
     malloc_reg_wrapper->regs_ptr->reg_char_ptr1 = 0x001;
     malloc_reg_wrapper->regs_ptr->reg_char_ptr2 = 0x002;
     malloc_reg_wrapper->regs_ptr->reg_int_ptr1 = 0x003;
@@ -271,31 +271,38 @@ void mmio_func1() {
     printk("a = %d, b = %d.\n", malloc_reg_wrapper->a, malloc_reg_wrapper->regs.reg_char_ptr1);
 }
 
-void mmio_func2() {
+void mmio_func2() 
+{
     *(int *)(demo_regs.reg_int_ptr1) = 0x1234;
 }
 
-int mmio_func3() {
+int mmio_func3() 
+{
     return *(int *)(demo_regs.reg_int_ptr1 + 0x20);
 }
 
-int mmio_func4() {
+int mmio_func4() 
+{
     return *(int *)(demo_regs.reg_void_ptr2 + 0x30);
 }
 
-void mmio_func11() {
+void mmio_func11() 
+{
     *(char *)(reg_wrapper.regs.reg_char_ptr1) = 0xA;
 }
 
-void mmio_func22() {
+void mmio_func22() 
+{
     *(int *)(reg_wrapper.regs.reg_int_ptr1) = 0x1234;
 }
 
-int mmio_func33() {
+int mmio_func33() 
+{
     return *(int *)(reg_wrapper.regs.reg_int_ptr1 + 0x20);
 }
 
-int mmio_func44() {
+int mmio_func44() 
+{
     return *(int *)(reg_wrapper.regs.reg_void_ptr2 + 0x30);
 }
 

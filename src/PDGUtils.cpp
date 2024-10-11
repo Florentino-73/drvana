@@ -272,10 +272,12 @@ std::set<Value *> drvana::pdgutils::computeAddrTakenVarsFromAlloc(AllocaInst &ai
   return addr_taken_vars;
 }
 
+// 计算给定返回值val在函数F中的所有别名关系值集合
 std::set<Value *> drvana::pdgutils::computeAliasForRetVal(Value &val, Function &F)
 {
   std::set<Value *> ret;
   std::queue<Value *> val_queue;
+
   val_queue.push(&val);
   while (!val_queue.empty())
   {
@@ -296,6 +298,7 @@ std::set<Value *> drvana::pdgutils::computeAliasForRetVal(Value &val, Function &
       }
     }
   }
+
   return ret;
 }
 
@@ -317,12 +320,14 @@ AliasResult drvana::pdgutils::queryAliasUnderApproximate(Value &v1, Value &v2)
 {
   if (!v1.getType()->isPointerTy() || !v2.getType()->isPointerTy())
     return NoAlias;
+
   // check bit cast
   if (BitCastInst *bci = dyn_cast<BitCastInst>(&v1))
   {
     if (bci->getOperand(0) == &v2)
       return MustAlias;
   }
+
   // handle load instruction
   if (LoadInst *li = dyn_cast<LoadInst>(&v1))
   {
@@ -345,13 +350,16 @@ AliasResult drvana::pdgutils::queryAliasUnderApproximate(Value &v1, Value &v2)
       }
     }
   }
+
   // handle gep
   if (GetElementPtrInst *gep = dyn_cast<GetElementPtrInst>(&v1))
   {
     if (gep->getPointerOperand() == &v2)
       return MustAlias;
   }
+
   return NoAlias;
+
 }
 
 std::string drvana::pdgutils::stripFuncNameVersionNumber(std::string func_name)
@@ -454,6 +462,7 @@ bool drvana::pdgutils::isSentinelType(GlobalVariable &gv)
   Type *ty = gv.getType();
   if (auto t = dyn_cast<PointerType>(ty))
     ty = t->getPointerElementType();
+
   // first check if this is an array type
   if (ArrayType *arr_ty = dyn_cast<ArrayType>(ty))
   {
@@ -463,6 +472,7 @@ bool drvana::pdgutils::isSentinelType(GlobalVariable &gv)
     if (!gv.hasInitializer())
       return false;
     auto initializer = gv.getInitializer();
+
     // check if all elements other than the last one has non zero value
     bool non_zero_prev = true;
     for (unsigned i = 0; i < arr_ty->getNumElements() - 1; ++i)
@@ -473,12 +483,15 @@ bool drvana::pdgutils::isSentinelType(GlobalVariable &gv)
         break;
       }
     }
+
     // check if the last element is zero value
     auto last_ele = initializer->getAggregateElement(arr_len - 1);
     if (non_zero_prev && last_ele->isZeroValue())
       return true;
   }
+
   return false;
+
 }
 
 bool drvana::pdgutils::hasAsmWriteAccess(InlineAsm &ia)
@@ -516,10 +529,14 @@ bool drvana::pdgutils::isStructPointerType(Type &ty)
 {
   if (!ty.isPointerTy())
     return false;
+
   auto ele_type = ty.getPointerElementType();
+
   if (ele_type->isStructTy())
     return true;
+
   return false;
+
 }
 
 bool drvana::pdgutils::isFileExist(std::string file_name)

@@ -305,16 +305,20 @@ DIType *drvana::dbgutils::stripMemberTag(DIType &dt)
 }
 
 // ===== get the source level naming information for variable or types ===== 
+
+// 获取调试信息节点的变量名称
 std::string drvana::dbgutils::getSourceLevelVariableName(DINode &di_node)
 {
   DINode* node_ptr = &di_node;
   if (!node_ptr)
     return "";
 
+  // 处理局部变量
   if (DILocalVariable *di_var = dyn_cast<DILocalVariable>(&di_node))
     return di_var->getName().str();
 
   // get field name
+  // 返回域名
   if (DIType *dt = dyn_cast<DIType>(&di_node))
   {
     auto type_tag = dt->getTag();
@@ -337,6 +341,12 @@ std::string drvana::dbgutils::getSourceLevelVariableName(DINode &di_node)
   return "";
 }
 
+
+/**
+ * 获取调试信息节点的类型名称
+ * @param dt: 表示类型的调试信息节点
+ * @param is_raw: 表示是否返回类型的原始名称，若为true，则不包含修饰符struct等
+ */
 std::string drvana::dbgutils::getSourceLevelTypeName(DIType &dt, bool is_raw)
 {
   auto type_tag = dt.getTag();
@@ -347,6 +357,7 @@ std::string drvana::dbgutils::getSourceLevelTypeName(DIType &dt, bool is_raw)
   {
     case dwarf::DW_TAG_pointer_type:
     {
+      // 递归获取上层类型名称，并加上指针*
       auto base_type = getBaseDIType(dt);
       
       if (!base_type)
@@ -357,12 +368,14 @@ std::string drvana::dbgutils::getSourceLevelTypeName(DIType &dt, bool is_raw)
 
     case dwarf::DW_TAG_member:
     {
+      // 获取成员变量所在基础类型名称（struct/union）
       auto base_type = getBaseDIType(dt);
       if (!base_type)
         return "void";
       
       std::string base_type_name = getSourceLevelTypeName(*base_type, is_raw);
       
+      // 追加修饰符(当is_raw为false时)
       if (base_type_name == "struct" || base_type_name == "union" && !is_raw)
         base_type_name = base_type_name + dt.getName().str();
       
@@ -370,6 +383,7 @@ std::string drvana::dbgutils::getSourceLevelTypeName(DIType &dt, bool is_raw)
     }
 
     // assert(!type_name.empty() && !var_name.empty() && "cannot generation idl from empty var/type name!");
+
     case dwarf::DW_TAG_structure_type:
     {
       if (dt.getName().empty())
@@ -385,6 +399,7 @@ std::string drvana::dbgutils::getSourceLevelTypeName(DIType &dt, bool is_raw)
 
     case dwarf::DW_TAG_const_type:
     {
+      // 递归调用获取基础类型名称，并判断是否加上const修饰符
       auto base_type = getBaseDIType(dt);     
      
       if (!base_type)
@@ -433,7 +448,9 @@ std::string drvana::dbgutils::getSourceLevelTypeName(DIType &dt, bool is_raw)
     {
       // if (typeSwitchMap.find(dt.getName().str()) != typeSwitchMap.end())
       //   return typeSwitchMap[dt.getName().str()];
-      if (dt.getName().str() == "_Bool") {
+
+      if (dt.getName().str() == "_Bool") 
+      {
         return "bool";
       }
       
@@ -444,6 +461,7 @@ std::string drvana::dbgutils::getSourceLevelTypeName(DIType &dt, bool is_raw)
   return "";
 }
 
+// 获取数组类型名称
 std::string drvana::dbgutils::getArrayTypeStr(DIType& dt)
 {
   DICompositeType *dct = cast<DICompositeType>(&dt);

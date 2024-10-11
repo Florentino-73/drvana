@@ -20,11 +20,14 @@ namespace drvana
       _entry_node = new Node(GraphNodeType::FUNC_ENTRY);
       _entry_node->setFunc(*func);
     }
+    
     llvm::Function *getFunc() const { return _func; }
     Node *getEntryNode() { return _entry_node; }
+
     void addInst(llvm::Instruction &i);
     void buildFormalTreeForArgs();
     void buildFormalTreesForRetVal();
+
     llvm::DIType *getArgDIType(llvm::Argument &arg);
     llvm::DIType *getReturnValDIType() { return _ret_val_formal_in_tree->getRootNode()->getDIType(); }
     llvm::DILocalVariable *getArgDILocalVar(llvm::Argument &arg);
@@ -33,6 +36,7 @@ namespace drvana
     Tree *getArgFormalOutTree(llvm::Argument &arg);
     Tree *getRetFormalInTree() { return _ret_val_formal_in_tree; }
     Tree *getRetFormalOutTree() { return _ret_val_formal_out_tree; }
+
     std::map<llvm::Argument *, Tree *> &getArgFormalInTreeMap() { return _arg_formal_in_tree_map; }
     std::map<llvm::Argument *, Tree *> &getArgFormalOutTreeMap() { return _arg_formal_out_tree_map; }
     std::vector<llvm::AllocaInst *> &getAllocInsts() { return _alloca_insts; }
@@ -70,6 +74,7 @@ namespace drvana
     /* Function type marker used by drvana */
     std::set<FuncType> func_types;
   };
+  
 } // namespace drvana
 
 #endif

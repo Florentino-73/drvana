@@ -46,14 +46,19 @@ namespace drvana
       std::vector<TreeNode *> &getChildNodes() { return _children; }
       int numOfChild() { return _children.size(); }
       std::unordered_set<llvm::Value *> &getAddrVars() { return _addr_vars; }
+      
       void computeDerivedAddrVarsFromParent();
+
       TreeNode *getParentNode() { return _parent_node; }
       Tree *getTree() { return _tree; }
       int getDepth() { return _depth; }
+
       void addAccessTag(AccessTag acc_tag) { _acc_tag_set.insert(acc_tag); }
       std::set<AccessTag> &getAccessTags() { return _acc_tag_set; }
+
       bool isRootNode() {return _parent_node == nullptr;}
       bool isStructMember();
+
       bool hasReadAccess() { return _acc_tag_set.find(AccessTag::DATA_READ) != _acc_tag_set.end(); }
       bool hasWriteAccess() { return _acc_tag_set.find(AccessTag::DATA_WRITE) != _acc_tag_set.end(); }
       bool hasFuncArgAccess() { return _acc_tag_set.find(AccessTag::FUNC_ARG) != _acc_tag_set.end(); }
@@ -61,10 +66,12 @@ namespace drvana
       bool hasAccess() { return (_acc_tag_set.size() != 0); }
       void setAccessInAtomicRegion() { _is_accessed_in_atomic_region = true; }
       bool isAccessedInAtomicRegion() { return _is_accessed_in_atomic_region; }
+      
       void setAllocStr(std::string str) { _alloc_str = str; }
       std::string getAllocStr() { return _alloc_str; }
       void setDeallocStr(std::string str) { _dealloc_str = str; }
       std::string getDeallocStr() { return _dealloc_str; }
+      
       bool isSeqPtr() { return _is_seq_ptr; }
       void setSeqPtr() { _is_seq_ptr = true; }
       void dump() override;
@@ -155,7 +162,8 @@ namespace drvana
 
       /* struct element info for on-demand tree node expansion */
       bool _is_struct_type = false; /* if cur node repesents a struct (no ptr) */
-      int _struct_ele_idx; /* cur node's corresponding ele idx inside struct */
+      int _struct_ele_idx; /* cur node's corresponding ele i
+      dx inside struct */
 
       /* info on function access */
       std::set<drvana::CallArgTag *> _arg_tags;
@@ -186,7 +194,10 @@ namespace drvana
     void build(int max_tree_depth = 6);
     llvm::Value *getBaseVal() { return _base_val; }
     void setBaseVal(llvm::Value &v) { _base_val = &v; }
-    llvm::Function *getFunc() { return (_root_node == nullptr ? nullptr : _root_node->getFunc()); }
+
+    llvm::Function *getFunc() 
+    { return (_root_node == nullptr ? nullptr : _root_node->getFunc()); }
+
     void addAccessForAllNodes(AccessTag acc_tag);
 
     bool isGlobalVariableTree() { return _is_gv; }

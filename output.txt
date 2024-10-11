@@ -1,3 +1,6 @@
+--------- Printing Tree Nodes .... ---------
+
+
 Printing Tree for [struct i2c_client**] [] 
 [struct i2c_client**] [] (1) (null type)
   [struct i2c_client*] [] (2) 
@@ -139,7 +142,7 @@ Printing Tree for [struct module*] [module]
   [struct module] [module] (0) 
 
 
---------- Printing type tree nodes .... ---------
+--------- Printing Type Tree Nodes .... ---------
 
 
 Printing Type Tree for [struct i2c_client**] [] 

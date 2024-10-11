@@ -22,7 +22,8 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
   _module = &M;
   _PDG = &ProgramGraph::getInstance();
 
-  if (!_PDG->isBuild()) {
+  if (!_PDG->isBuild()) 
+  {
     errs() << "PDG has not been built yet.\n";
     return false;
   }
@@ -32,17 +33,14 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
 
   // 标识驱动状态变量
   identifyStateVars(M);
-   
   // 构建并打印全局变量树
   buildTreeForGlobalVar(M);
   printGlobalVarTrees(M);
 
   // 分析全局变量的外部函数访问状态
   analyzeGlobalVarExternalFuncAccessStatus(M);
-  
   // 分析全局变量的数据访问状态
   analyzeGlobalVarDataAccessStatus(M);
-
   // 打印全局变量类型树访问状态
   printGlobalVarTypeTreeAccessStatus();
 
@@ -71,7 +69,7 @@ void drvana::DriverAnalyzerPass::identifyInitConfigFuncs(llvm::Module &M)
       {
         std::string init_func_name = F->getName().str();
         init_func_name = pdgutils::stripFuncNameVersionNumber(init_func_name);
-        // errs() << "module_init function: " << init_func_name << "\n";
+        errs() << "module_init function: " << init_func_name << "\n";
 
         /* mark func as INIT */
         markFunction(_init_config_funcs, F, FuncType::INIT);
@@ -98,7 +96,7 @@ void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M)
       {
         std::string exit_func_name = F->getName().str();
         exit_func_name = pdgutils::stripFuncNameVersionNumber(exit_func_name);
-        // errs() << "module_exit function: " << exit_func_name << "\n";
+        errs() << "module_exit function: " << exit_func_name << "\n";
 
         /* mark func as EXIT */
         markFunction(_exit_funcs, F, FuncType::EXIT);
@@ -116,6 +114,9 @@ void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M)
 void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 {
   // print all global vars
+  errs() << "\n**********Identify State Variables***************\n";
+  errs() << "-------------------------------------------------------\n";
+  
   for (auto &global_var : M.getGlobalList()) 
   {
     if (global_var.isConstant())
@@ -138,18 +139,26 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
      * global var type, such as IMX IPU driver.
      */
     _global_vars.insert(&global_var);
+
+    /** 
+     * 打印全局变量信息：
+     * 1）源级别名称+变量名称
+     * 2）是否初始化
+     * 3）是否是结构体类型
+     * 4）在指令中的调用情况
+     */
     
     errs() << global_var_di_type_name << " " << global_var_name
            << (has_initializer ? " (initialized)" : " (uninitialized)")
            << (is_struct_type ? " (struct)" : " (non-struct)") << "\n";
 
-    for (auto user : global_var.users()) 
-    {
-      user->print(errs());
-      errs() << "\n";
-    }
+    // for (auto user : global_var.users()) 
+    // {
+    //   user->print(errs());
+    //   errs() << "\n";
+    // }
 
-    errs() << "\n-----------------------------------\n";
+    errs() << "-------------------------------------------------------\n";
   }
 }
 
@@ -165,7 +174,7 @@ void drvana::DriverAnalyzerPass::addValueToTreeNode(
     llvm::Value *v)
 {
   /* create a new value-tree reverse map entry for new value */
-  // 一个TreeNode节点中维护了一个_values的map存储值-节点的映射
+  // 一个TreeNode节点中维护了一个values_map存储值-节点的映射
   // 检查新值是否存在该映射中并更新映射
   if (tree_node->getValues().find(v) == tree_node->getValues().end()) 
   {
@@ -212,6 +221,7 @@ int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
    * if encountering a missing one.
    * 按照索引列表遍历结构子树，如果遇到缺失节点则创建节点。
    */
+
   // GEP 指令的第一个索引通常是偏移量或者数组索引，在结构体的情况下可以忽略
   auto idx = gep_i->idx_begin();
   idx++; /* skip first indice */
@@ -299,11 +309,13 @@ int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
     }
   }
 
-  /* after tranversal, cur_node is the gep-ed element */
-  /** 
+  /* after tranversal, cur_node is the gep-ed element 
    * We only add value to gep-ed nodes while internal linking nodes 
    * have no associated values.
-  */
+   *  
+   * 遍历后，cur_node 是 gep 元素
+   * 我们只向 gep 节点添加值，而内部链接节点没有关联值。
+   */
   addValueToTreeNode(cur_node, gep_i);
 
   leaf_nodes->insert(cur_node);
@@ -390,6 +402,7 @@ int drvana::DriverAnalyzerPass::expandStructPtrNode(
            * DIDerivedType. Therefore, we need to strip those tags on node
            * expansion without modifying the current node's (value node) 
            * type info.
+           * 
            * 为了以一致的方式打印结构元素名称，我们保留了结构元素的直接 DIType* 或仍包含一些
            * llvm 标签的 typedef，从而使直接 DIType* 成为 DIDerivedType。因此，我们需要
            * 在节点扩展时删除这些标签，而无需修改当前节点（值节点）的类型信息。
@@ -641,6 +654,10 @@ int drvana::DriverAnalyzerPass::expandNonStructPtrNode(
            * DIDerivedType. Therefore, we need to strip those tags on node
            * expansion without modifying the current node's (value node) 
            * type info.
+           * 
+           * 为了以一致的方式打印结构元素名称，我们保留了结构元素的直接 DIType* 或仍包含一些
+           * llvm 标签的 typedef，从而使直接 DIType* 成为 DIDerivedType。因此，我们需要
+           * 在节点扩展时删除这些标签，而无需修改当前节点（值节点）的类型信息。
            */
           child_dt = value_dt;
           child_dt = dbgutils::stripMemberTag(*child_dt);
@@ -661,9 +678,10 @@ int drvana::DriverAnalyzerPass::expandNonStructPtrNode(
             /**
              * TODO: scan any cast inst and use it as addr var
              * 
-             * Since void* ptr may be casted to multiple types. We may create a separate
-             * type node for each casted type ptr.
+             * Since void* ptr may be casted to multiple types. We may create a 
+             * separate type node for each casted type ptr.
             */
+
           }
         } 
         else 
@@ -767,9 +785,9 @@ int drvana::DriverAnalyzerPass::expandNode(
  * 在 drvana 中，我们为所有非常量全局变量构建树，包括 int 等常规类型的变量。
  * 对于不同类型的 gv，我们相应地选择不同的树构建策略，如下所示。
  * 
- * 在 llvm 中，值被视为其类型的 ptr。因此，我们用值类型树表示每个 gv，每个节点记录其值
- * 信息以及类型信息。如果树节点具有类型信息，则它是类型节点，否则它是值节点（主要用于结构
- * 类型展开）。对于值节点（无类型信息），它是其子节点类型的 ptr。
+ * 在 llvm 中，值被视为其类型的 ptr。因此，我们用值类型树表示每个 gv，每个节点记录其值信息以及类型信息。
+ * 如果树节点具有类型信息，则它是类型节点，否则它是值节点（主要用于结构类型展开）。
+ * 对于值节点（无类型信息），它是其子节点类型的 ptr。
  
  * 最终树的所有叶节点都应为类型节点。
  
@@ -823,15 +841,18 @@ int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M)
 
 void drvana::DriverAnalyzerPass::printGlobalVarTrees(llvm::Module &M) 
 {
+  // 打印全局变量树到文件中（也可以打印到控制台）
   std::error_code EC;
   llvm::raw_fd_ostream output_file("output.txt", EC, llvm::sys::fs::OF_Text);
+
+  output_file << "--------- Printing Tree Nodes .... ---------\n\n\n";
 
   for (auto gv : _global_vars) 
   {
     _gv_tree_map[gv]->print(output_file);
   }
 
-  output_file << "--------- Printing type tree nodes .... ---------\n\n\n";
+  output_file << "--------- Printing Type Tree Nodes .... ---------\n\n\n";
 
   for (auto gv : _global_vars) 
   {
@@ -841,6 +862,7 @@ void drvana::DriverAnalyzerPass::printGlobalVarTrees(llvm::Module &M)
 
 int drvana::DriverAnalyzerPass::addGVInitializerStatus(Module &M) 
 {
+  // TODO
   return 0;
 }
 
@@ -907,8 +929,8 @@ drvana::TreeNode* drvana::DriverAnalyzerPass::retrieveGVStructTreeNode(
       {
         errs() << "gv struct element "
                 << gv->getName().str() 
-                << "has no child with indice (" << ele_i
-                << ")\n";
+                << "has no child with indice (" 
+                << ele_i << ")\n";
         return nullptr;
       }
 
@@ -934,7 +956,13 @@ drvana::TreeNode* drvana::DriverAnalyzerPass::retrieveGVStructTreeNode(
  * 1) read, 2) write, and 3) call_arg tags. For return access 
  * status, we start from the call instruction (ret value) and trace 
  * forwards.
-*/
+ * 
+ * 根据节点的值获取节点的访问标记 
+ * 
+ * 注意到正向跟踪总是比反向跟踪更简单，所以我们从结构元素地址变量开始识别
+ * 1) 读取、2) 写入和 3) call_arg 标记。
+ * 对于返回访问状态，我们从调用指令（ret 值）开始正向跟踪。
+ */
 
 int drvana::DriverAnalyzerPass::analyzeGlobalVarExternalFuncAccessStatus
     (llvm::Module &M) 
@@ -954,7 +982,9 @@ int drvana::DriverAnalyzerPass::analyzeGlobalVarExternalFuncAccessStatus
 
     Tree *gv_tree = _gv_tree_map[gv];
     markGlobalVarFieldFuncCallArgTag(gv_tree->getRootNode());
+
     // errs() << "\n++++++++++++++++++++++++++++++++++++++++++++\n";
+    
   }
 
   /* analyze func call ret status */
@@ -981,6 +1011,10 @@ int drvana::DriverAnalyzerPass::analyzeGlobalVarExternalFuncAccessStatus
          * skip void ret funcs including 
          *  1) llvm dbg info declaration funcs 
          *  2) non-llvm void funcs like mutex_lock() and mutex_unlock()
+         * 
+         * 跳过以下 void ret funcs：
+         * 1) LLVM 调试信息声明函数
+         * 2) 非llvm void funcs，如 mutex_lock() 和 mutex_unlock()
          */
         if (callee->getReturnType()->isVoidTy()) 
         {
@@ -997,6 +1031,7 @@ int drvana::DriverAnalyzerPass::analyzeGlobalVarExternalFuncAccessStatus
 
 /** 
  * judge whether a treenode is used as func arg.
+ * 判断一个树节点是否用于函数参数
 */
 int drvana::DriverAnalyzerPass::markGlobalVarFieldFuncCallArgTag(TreeNode *tree_node) 
 {
@@ -1006,6 +1041,7 @@ int drvana::DriverAnalyzerPass::markGlobalVarFieldFuncCallArgTag(TreeNode *tree_
   }
   
   /* only conduct func arg state analysis on value nodes */
+  /* 仅对值节点进行函数参数状态分析 */
   for (auto value : tree_node->getValues()) 
   {
     std::queue<Value *> users;
@@ -1075,6 +1111,7 @@ int drvana::DriverAnalyzerPass::markGlobalVarFieldFuncCallArgTag(TreeNode *tree_
   return 0;
 }
 
+/* 判断一个value类型是否是指向结构体的指针 */
 static inline bool isValueOfStructType(Value *v) 
 {
   bool is_struct = false;
@@ -1092,6 +1129,7 @@ static inline bool isValueOfStructType(Value *v)
 
 /** 
  * judge whether a function ret value can trace forwards to some global var.
+ * 判断一个函数的return值是否可以追踪到全局变量
 */
 int drvana::DriverAnalyzerPass::markGlobalVarFieldFuncCallRetTag(
     Value *ret_v,
@@ -1164,7 +1202,6 @@ int drvana::DriverAnalyzerPass::markGlobalVarFieldFuncCallRetTag(
 
       /* attach func ret info to tree node */
       TreeNode *child_node = tree_node->getChildNodes()[0];
-
       CallRetTag *ret_tag = new CallRetTag(ret_v, func, store_i);
       child_node->addFuncRetTag(ret_tag);
       child_node->addAccessTag(AccessTag::FUNC_RET);
@@ -1189,9 +1226,13 @@ int drvana::DriverAnalyzerPass::analyzeGlobalVarDataAccessStatus(Module &M)
     //        << ") data access ... \n";
 
     Tree *gv_tree = _gv_tree_map[gv];
+
     markGlobalVarFieldDataReadTag(gv_tree->getRootNode());
+
     markGlobalVarFieldDataWriteTag(gv_tree->getRootNode());
+
     // errs() << "\n||||||||||||||||||||||||||||||||||||||||||\n";
+
   }
 
   return 0;
@@ -1386,6 +1427,7 @@ void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatus()
     }
 
     DIType *gv_dt = dbgutils::getGlobalVarDIType(*gv);
+    
     errs() << "Print Global Variable {" 
            << dbgutils::getSourceLevelTypeName(*gv_dt) << "} {"
            << gv->getName().str() << "} access status:\n";
@@ -1396,8 +1438,8 @@ void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatus()
   }
 }
 
-void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatusHelper(
-    TreeNode *tree_node)
+void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatusHelper
+    (TreeNode *tree_node)
 {
   tree_node->printTreeNodeAccessInfo();
 
@@ -1407,6 +1449,8 @@ void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatusHelper(
     printGlobalVarTypeTreeAccessStatusHelper(child_node);
   }
 }
+
+/* Fuction identify */
 
 /**
  * The 1st irq registration interface: "include/linux/interrupt.h".
@@ -1452,7 +1496,7 @@ void drvana::DriverAnalyzerPass::identifyIRQHandlers(llvm::Module &M)
             Function *irq_handler = nullptr;
 
             /* locate first function ptr arg */
-            /**
+            /*
              * This is quite heuristic since all reg funcs' first func ptr 
              * satisfies this condition.
              */
@@ -1469,10 +1513,10 @@ void drvana::DriverAnalyzerPass::identifyIRQHandlers(llvm::Module &M)
                 } 
                 else if (auto load_i = dyn_cast<LoadInst>(arg)) 
                 {
-                  /**
+                  /*
                    * handle inline cases with -O0
                    * (specific assignment using regs w/o optimization) 
-                  */
+                   */
                   Value *reg = load_i->getPointerOperand();
                   
                   /* This should work just fine considering llvm ssa. */
@@ -1497,13 +1541,13 @@ void drvana::DriverAnalyzerPass::identifyIRQHandlers(llvm::Module &M)
 
               if (irq_handler) 
               {
-                errs() << "irq handler: " << irq_handler->getName().str()
-                       << "().\n";
+                errs() << "irq handler: " << irq_handler->getName().str() << "().\n";
                 
                 /* mark func as irq handler */
-                markFunction(_irq_handlers, irq_handler, 
-                              drvana::FuncType::IRQ_HANDLER);
-                break; /* only first arg of func ptr type */
+                markFunction(_irq_handlers, irq_handler, drvana::FuncType::IRQ_HANDLER);
+                
+                /* only first arg of func ptr type */
+                break; 
               }
             }
           }
@@ -1573,6 +1617,7 @@ void drvana::DriverAnalyzerPass::identifyIOFuncs(llvm::Module &M)
         continue;
 
       auto callee_name = callee->getName().str();
+      
       /* skip no irq reg funcs */
       if (bus_io_funcs.find(callee_name) != bus_io_funcs.end()) 
       {
@@ -1628,7 +1673,6 @@ void drvana::DriverAnalyzerPass::identifyIOFuncs(llvm::Module &M)
               }
             }
           }
-
           if (found)
             break;
         }
@@ -1711,7 +1755,8 @@ void drvana::DriverAnalyzerPass::printUtilityFuncs(void)
   }
 }
 
-void drvana::DriverAnalyzerPass::printFuncs(void) {
+void drvana::DriverAnalyzerPass::printFuncs(void) 
+{
   errs() << "------------------------------------------\n";
   printInitFuncs();
   errs() << "------------------------------------------\n";
@@ -1734,14 +1779,13 @@ void drvana::DriverAnalyzerPass::markFunction(std::set<Function *> &set,
   {
     // errs() << "Found func warpper for probe func: " 
     //        << f->getName().str() << "()\n";
-    fw->addFuncType(t);
 
+    fw->addFuncType(t);
     set.insert(f);
   } 
+
   else 
-  {
     errs() << "No func warpper for exit func: " << f->getName().str() << "\n";
-  }
 }
 
 /**
@@ -2069,6 +2113,11 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
        * if there is another struct sv that has a (struct ops *) field, then 
        * there should be a global var, being part of sv, of type struct ops 
        * that is covered by the two logics above.
+       * 
+       * 对于这种情况，我们实际上不需要做任何事情。我们假设所有 .probe() 函数都应该在编译
+       * 时显式分配给某些 sv 字段。对于具有 ops.probe() 的 struct ops，如果有另一个 
+       * struct sv 具有 (struct ops *) 字段，那么应该有一个全局变量，作为 sv 的一部分，
+       * 类型为 struct ops，上述两种逻辑涵盖了该变量。
       */
 
       /**
@@ -2076,6 +2125,10 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
        * There would be a corner case where .probe() function gets assigned
        * in init() function. However, such cases would be rare and we will
        * handle it when encountered.
+       * 
+       * 警告：极端情况
+       * 可能存在极端情况，即 .probe() 函数在 init() 函数中被赋值。但是，这种情况很少见，
+       * 我们会在遇到时进行处理。
       */
     }
   }

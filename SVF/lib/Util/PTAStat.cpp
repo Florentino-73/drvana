@@ -111,7 +111,6 @@ PTAStat::PTAStat(PointerAnalysis* p) : startTime(0), endTime(0), pta(p)
 
 void PTAStat::performStat()
 {
-
     callgraphStat();
 
     PAG* pag = PAG::getPAG();
@@ -128,6 +127,7 @@ void PTAStat::performStat()
     u32_t fiObjNumber = 0;
     u32_t fsObjNumber = 0;
     Set<SymID> memObjSet;
+
     for(PAG::iterator it = pag->begin(), eit = pag->end(); it!=eit; ++it)
     {
         PAGNode* node = it->second;
@@ -171,8 +171,6 @@ void PTAStat::performStat()
         }
     }
 
-
-
     generalNumMap[TotalNumOfPointers] = pag->getValueNodeNum() + pag->getFieldValNodeNum();
     generalNumMap[TotalNumOfObjects] = pag->getObjectNodeNum();
     generalNumMap[TotalNumOfFieldObjects] = pag->getFieldObjNodeNum();
@@ -213,7 +211,6 @@ void PTAStat::performStat()
 
 void PTAStat::callgraphStat()
 {
-
     PTACallGraph* graph = pta->getPTACallGraph();
     PointerAnalysis::CallGraphSCC* callgraphSCC = new PointerAnalysis::CallGraphSCC(graph);
     callgraphSCC->find();
@@ -269,12 +266,11 @@ void PTAStat::callgraphStat()
 
 void PTAStat::printStat(string statname)
 {
-
     StringRef fullName(SymbolTableInfo::SymbolInfo()->getModule()->getModuleIdentifier());
     StringRef name = fullName.split('/').second;
     moduleName = name.split('.').first.str();
 
-    std::cout << "\n*********" << statname << "***************\n";
+    std::cout << "\n**********" << statname << "***************\n";
     std::cout << "################ (program : " << moduleName << ")###############\n";
     std::cout.flags(std::ios::left);
     unsigned field_width = 20;
@@ -292,7 +288,7 @@ void PTAStat::printStat(string statname)
     for(NUMStatMap::iterator it = PTNumStatMap.begin(), eit = PTNumStatMap.end(); it!=eit; ++it)
     {
         // format out put with width 20 space
-        std::cout << std::setw(field_width) << it->first << it->second << "\n";
+        std::cout << std::setw(field_width) <<· it->first << it->second << "\n";
     }
 
     std::cout << "#######################################################" << std::endl;

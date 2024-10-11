@@ -5,11 +5,11 @@
 #include "ProgramGraph.hh"
 #include "ProgramDependencyGraphPass.hh"
 #include "Tree.hh"
+#include "MMIOStateVariable.hh"
 #include <fstream> 
 #include <vector>
 #include <string>
 #include <iterator>
-#include "MMIOStateVariable.hh"
 
 namespace drvana
 {
@@ -124,6 +124,7 @@ namespace drvana
       std::map<llvm::GlobalVariable *, Tree *> _gv_tree_map;
       std::set<llvm::GlobalVariable *> _state_vars;
 
+      // value treenode map
       std::map<llvm::Value *, TreeNode *> _v_tn_reverse_map;
 
       std::set<llvm::Function *> _init_config_funcs;
