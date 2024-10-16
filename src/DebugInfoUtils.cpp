@@ -123,17 +123,23 @@ bool drvana::dbgutils::isStructPointerType(DIType &dt)
   return false;
 }
 
+// 判断给定 DIType 是否为函数指针类型
 bool drvana::dbgutils::isFuncPointerType(DIType &dt)
 {
+  // 去掉属性和成员标签，获得最原始的类型
   DIType* di = stripMemberTag(*stripAttributes(dt));
   
+  // 如果不是指针类型，返回 false
   if (!isPointerType(*di))
     return false;
   
   // if (di->getTag() == dwarf::DW_TAG_subroutine_type || isa<DISubroutineType>(di) || isa<DISubprogram>(di))
   //   return true;
+
+  // 获取最底层的类型（递归移除派生类型，直到找到最基础的类型）
   auto lowest_di_type = getLowestDIType(*di);
   
+  // 检查最底层的类型是否是函数类型
   if (lowest_di_type != nullptr)
     return (lowest_di_type->getTag() == dwarf::DW_TAG_subroutine_type) 
             || isa<DISubroutineType>(lowest_di_type) 
@@ -266,7 +272,7 @@ DIType *drvana::dbgutils::getLowestDIType(DIType &dt)
   return current_dt;
 }
 
-// 移除类型特性（如 typedef、const 和 volatile）
+// 剥离派生类型（如 typedef、const 和 volatile）
 DIType *drvana::dbgutils::stripAttributes(DIType &dt)
 {
   DIType *current_dt = &dt;
@@ -280,13 +286,12 @@ DIType *drvana::dbgutils::stripAttributes(DIType &dt)
   {
     if (DIDerivedType *didt = dyn_cast<DIDerivedType>(current_dt))
     {
-      // 循环直到当前类型的基础类型为空返回
-      DIType *baseTy = didt->getBaseType();
-      if (baseTy == nullptr)
+      DIType *baseTy = didt->getBaseType(); // 获取基础类型
+      if (baseTy == nullptr)                // 如果没有基础类型，则返回当前类型
         return current_dt;
       
-      current_dt = baseTy;
-      type_tag = current_dt->getTag();
+      current_dt = baseTy;                  // 继续深入基础类型
+      type_tag = current_dt->getTag();      // 更新当前类型的标签
     }
   }
 
@@ -294,14 +299,15 @@ DIType *drvana::dbgutils::stripAttributes(DIType &dt)
   return current_dt;
 }
 
+// 剥离成员标签
 DIType *drvana::dbgutils::stripMemberTag(DIType &dt)
 {
   auto type_tag = dt.getTag();
   
   if (type_tag == dwarf::DW_TAG_member)
-    return getBaseDIType(dt);
+    return getBaseDIType(dt); // 如果是成员标签，返回其基础类型
   
-  return &dt;
+  return &dt; // 否则返回原始类型
 }
 
 // ===== get the source level naming information for variable or types ===== 
@@ -512,6 +518,7 @@ DIType *drvana::dbgutils::getGlobalVarDIType(GlobalVariable &gv)
     DIGlobalVariable *digv = GV->getVariable();
     return digv->getType();
   }
+
   return nullptr;
 }
 
@@ -538,6 +545,7 @@ DIType *drvana::dbgutils::getFuncRetDIType(Function &F)
       return type_ref[0];
     }
   }
+
   return nullptr;
 }
 
@@ -588,6 +596,7 @@ std::set<DIType *> drvana::dbgutils::computeContainedStructTypes(DIType &dt)
       }
     }
   }
+
   return contained_struct_di_types;
 }
 

@@ -50,7 +50,8 @@ int drvana::TreeNode::expandNode()
   if (dbgutils::isPointerType(*dt))
   {
     DIType* pointed_obj_dt = dbgutils::getLowestDIType(*dt);
-    TreeNode *new_child_node = new TreeNode(*_func, pointed_obj_dt, _depth + 1, this, _tree, getNodeType());
+    TreeNode *new_child_node = new TreeNode(*_func, pointed_obj_dt, _depth + 1,
+                                            this, _tree, getNodeType());
     new_child_node->computeDerivedAddrVarsFromParent();
     _children.push_back(new_child_node);
     this->addNeighbor(*new_child_node, EdgeType::PARAMETER_FIELD);
@@ -88,7 +89,9 @@ void drvana::TreeNode::computeDerivedAddrVarsFromParent()
   auto grand_parent_node = _parent_node->getParentNode();
   // TODO: now hanlde struct specifically, but should also verify on other aggregate pointer types
   
-  if (grand_parent_node != nullptr && dbgutils::isStructType(*_parent_node->getDIType()) && dbgutils::isStructPointerType(*grand_parent_node->getDIType()))
+  if (grand_parent_node != nullptr && 
+      dbgutils::isStructType(*_parent_node->getDIType()) && 
+      dbgutils::isStructPointerType(*grand_parent_node->getDIType()))
   {
     base_node_addr_vars = grand_parent_node->getAddrVars();
   }
@@ -254,7 +257,7 @@ void drvana::Tree::print(llvm::raw_fd_ostream &output_file)
   auto root_struct_name = dbgutils::getSourceLevelTypeName(*root_di_type);
   auto root_var_name = dbgutils::getSourceLevelVariableName(*root_di_type);
 
-  // 打印根节点（由于 LLVM IR 中每个变量都是由指向该变量的指针表示，所以根节点是*）
+  // 打印根节点（由于 LLVM IR 中每个变量都是由指向该变量的指针表示，所以根节点是 * ）
   output_file << "Printing Tree for [" 
               << root_struct_name << "*] ["
               << root_var_name << "] \n";

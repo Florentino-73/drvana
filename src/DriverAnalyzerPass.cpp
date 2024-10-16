@@ -17,6 +17,21 @@ void drvana::DriverAnalyzerPass::getAnalysisUsage(AnalysisUsage &AU) const
   AU.setPreservesAll();
 }
 
+/**
+ * @brief Analyzes the given module to identify and analyze various aspects of driver code.
+ *
+ * This function performs several analyses on the provided LLVM module, including:
+ * - Identifying driver state variables.
+ * - Building and printing a tree for global variables.
+ * - Analyzing the external function access status of global variables.
+ * - Analyzing the data access status of global variables.
+ * - Printing the access status of the global variable type tree.
+ * - Performing global variable alias analysis.
+ * - Identifying various types of driver functions (initialization, configuration, etc.).
+ *
+ * @param M The LLVM module to be analyzed.
+ * @return Always returns false.
+ */
 bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
 {
   _module = &M;
@@ -27,9 +42,6 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
     errs() << "PDG has not been built yet.\n";
     return false;
   }
-
-  // 标识初始化配置函数
-  identifyInitConfigFuncs(M);
 
   // 标识驱动状态变量
   identifyStateVars(M);
@@ -44,14 +56,18 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
   // 打印全局变量类型树访问状态
   printGlobalVarTypeTreeAccessStatus();
 
+  // 全局变量别名分析
+  analyzeGlobalAliases(M);
+
   // 识别驱动程序各类函数
+  identifyInitConfigFuncs(M);
   // identifyExitFuncs(M);
   // identifyIRQHandlers(M);
   // identifyVFSFuncs(M);
   // identifyIOFuncs(M);
   // identifyUtilityFuncs(M);
 
-  // printFuncs();
+  printFuncs();
 
   return false;
 }
@@ -65,6 +81,7 @@ void drvana::DriverAnalyzerPass::identifyInitConfigFuncs(llvm::Module &M)
     /* This applies to both module_init() and subsys_initcall() */
     if (GA.getName() == "init_module") 
     {
+      // 如果别名的目标是函数，标记为 INIT 类型
       if (Function *F = dyn_cast<Function>(GA.getAliasee())) 
       {
         std::string init_func_name = F->getName().str();
@@ -1450,7 +1467,40 @@ void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatusHelper
   }
 }
 
-/* Fuction identify */
+void analyzeGlobalAliases(Module &M) 
+{
+  // 遍历模块中的所有全局别名
+  for (GlobalAlias &GA : M.aliases()) 
+  {
+    errs() << "Found alias: " << GA.getName() << "\n";
+    
+    // 获取别名指向的对象（aliasee）
+    if (llvm::Constant *aliasee = dyn_cast<GlobalObject>(GA.getAliasee())) 
+    {
+      // 检查是否是全局变量
+      if (const GlobalVariable *GV = dyn_cast<GlobalVariable>(aliasee)) 
+      {
+        errs() << "  Alias points to global variable: " << GV->getName() << "\n";
+      }
+      // 检查是否是函数
+      else if (const Function *F = dyn_cast<Function>(aliasee)) 
+      {
+        errs() << "  Alias points to function: " << F->getName() << "\n";
+      } 
+      else 
+      {
+        errs() << "  Alias points to an unknown global object.\n";
+      }
+    } 
+    else 
+    {
+      errs() << "  Could not resolve aliasee for alias: " << GA.getName() << "\n";
+    }
+  }
+}
+
+
+/* -------------------------- Fuction identify ---------------------------- */
 
 /**
  * The 1st irq registration interface: "include/linux/interrupt.h".
@@ -1777,8 +1827,8 @@ void drvana::DriverAnalyzerPass::markFunction(std::set<Function *> &set,
 {
   if (auto *fw = _PDG->getFuncWrapper(*f)) 
   {
-    // errs() << "Found func warpper for probe func: " 
-    //        << f->getName().str() << "()\n";
+    errs() << "Found func warpper for probe func: " 
+           << f->getName().str() << "()\n";
 
     fw->addFuncType(t);
     set.insert(f);
@@ -1790,8 +1840,10 @@ void drvana::DriverAnalyzerPass::markFunction(std::set<Function *> &set,
 
 /**
  * Iterate through all global vars of M and try to find any function ptrs 
- * with each name matcheing func_name while belonging to struch named
+ * with each name matching func_name while belonging to struch named
  * struct_name.
+ * 
+ * 遍历模块中所有全局变量，找到匹配函数名func_name且属于结构体struct_name的函数指针
  * 
  * @param M           : module in hand
  * @param struct_name : name of specified struct type (optional)
@@ -1819,16 +1871,16 @@ int drvana::DriverAnalyzerPass::identifyFuncPtr(
   {
     // if (global_var.isConstant()) 
     //   continue;
-    if (!global_var.hasInitializer())
+    if (!global_var.hasInitializer()) // 跳过没有定义的全局变量
       continue;
     
     DIType *gv_di_type = dbgutils::getGlobalVarDIType(global_var);
     if (gv_di_type == nullptr)
       continue;
 
-    // errs() << "-----------------------------------\n";
-    // errs() << dbgutils::getSourceLevelTypeName(*gv_di_type, false) << " "
-    //        << global_var.getName().str() << "\n";
+    errs() << "-----------------------------------\n";
+    errs() << dbgutils::getSourceLevelTypeName(*gv_di_type, false) << " "
+           << global_var.getName().str() << "\n";
 
     Constant *init;
     DIType *final_di_type;
@@ -1839,17 +1891,20 @@ int drvana::DriverAnalyzerPass::identifyFuncPtr(
      * Note that global variables in LLVM are always pointers to their 
      * actual data (dso_local global). This allows for better memory 
      * management and optimization by the LLVM backend.
+     * 
+     * LLVM 中的全局变量都是指针形式的（IR 中的dso_local）
     */
     if (auto ptr_type = dyn_cast<PointerType>(t)) 
     {
-      Type *ele_type = ptr_type->getPointerElementType();
+      Type *ele_type = ptr_type->getPointerElementType(); // 获取全局变量指针
 
       if (!ele_type->isStructTy()) 
       {
-        // errs() << "skip none struct type.\n";
+        errs() << "skip none struct type.\n"; // 跳过非结构体指针
         continue;
       }
       
+      // 跳过非结构体且非常量的 gv
       if (!dbgutils::isStructType(*gv_di_type)) 
       {
         if (!dbgutils::isConstantType(*gv_di_type)) 
@@ -1862,12 +1917,12 @@ int drvana::DriverAnalyzerPass::identifyFuncPtr(
     }
 
     /* directly get global var object */
-    init = global_var.getInitializer();
+    init = global_var.getInitializer(); // 全局变量的初始化值
 
     /* get global var di type */
     dt = dbgutils::stripMemberTag(*gv_di_type);
     dt = dbgutils::stripAttributes(*dt);
-    final_di_type = dt;
+    final_di_type = dt; // 获取剥离成员标签和派生类型的最终调试信息类型
 
     /* get obj type */
     if (auto t = dyn_cast<StructType>(type)) 
@@ -1883,22 +1938,27 @@ int drvana::DriverAnalyzerPass::identifyFuncPtr(
   return 0;
 }
 
+// 判断给定常量是否为零值或指针是否指向空值（是否应该命名为zero？）
 static bool isNullInitializer(Constant *C) 
 {
   if (isa<ConstantAggregateZero>(C)) 
   {
+    // e.g. int arr[10] = {0};
     return true;
   } 
   else if (isa<ConstantPointerNull>(C)) 
   {
+    // e.g. int *ptr = nullptr;
     return true;
   } 
   else if (ConstantInt *CI = dyn_cast<ConstantInt>(C)) 
   {    
+    // int x = 0;
     return CI->isZero();
   } 
   else if (ConstantFP *CFP = dyn_cast<ConstantFP>(C)) 
   {
+    // float x = 0.0f;
     return CFP->isZero();
   } 
   else if (ConstantArray *CA = dyn_cast<ConstantArray>(C)) 
@@ -1907,6 +1967,7 @@ static bool isNullInitializer(Constant *C)
     {
       if (!isNullInitializer(CA->getOperand(i))) 
       {
+        // int arr[3] = {0, 0, 0};
         return false;
       }
     }
@@ -1918,6 +1979,12 @@ static bool isNullInitializer(Constant *C)
     {
       if (!isNullInitializer(CS->getOperand(i))) 
       {
+        /**
+         * struct S {
+            int a;
+            float b;
+          } s = {0, 0.0};
+         */
         return false;
       }
     }
@@ -1934,6 +2001,7 @@ bool isPaddingArray(ConstantArray *array)
     // Check if the array is undefined (undef)
     if (isa<UndefValue>(array->getOperand(0))) 
     {
+      // 未定义的、元素类型为8字节整型的数组被认为是 padding 数组
       return true;
     }
   }
@@ -1943,6 +2011,8 @@ bool isPaddingArray(ConstantArray *array)
 /**
  * Handle global vars of struct type, iterate through its fields and nested
  * structs to identify any assigned function ptr value with @func_name.
+ * 
+ * 递归遍历全局变量中的结构体及其嵌套结构体字段，查找指定名称的函数指针
  * 
  * @param struct_name : name of specified struct type, can be null (optional)
  * @param func_name   : name of specified function (optional)
@@ -1959,22 +2029,24 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
     unsigned depth)
 {
   int ret;
-  // errs() << "Depth: " << depth << "\n";
-  // errs() << "Handling " 
-  //        << dbgutils::getSourceLevelTypeName(*struct_di_type, false) << "\n";
+  errs() << "Depth: " << depth << "\n";
+  errs() << "Handling " << dbgutils::getSourceLevelTypeName(*struct_di_type, false) << "\n";
 
+  // 检查递归条件
   if (depth >= ProbeSearchDepth 
       || struct_di_type == nullptr 
       || struct_init == nullptr) 
     return 0;
 
+  // 检查结构体初始化是否为空值（指针全为空值）
   if (isNullInitializer(struct_init)) 
   {
-    // errs() << dbgutils::getSourceLevelVariableName(*struct_di_type) 
-    //        << " has null initilizer, skip.\n";
+    errs() << dbgutils::getSourceLevelVariableName(*struct_di_type) 
+           << " has null initilizer, skip.\n";
     return 0;
   }
 
+  // 检查是否是复合类型（结构体类型）
   auto *compType = dyn_cast<DICompositeType>(struct_di_type);
   if (!compType) 
   {
@@ -1982,13 +2054,14 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
     return -1;
   }
 
-  const auto &typeArrRef = compType->getElements();
+  const auto &typeArrRef = compType->getElements(); // 结构体成员数组
   int total_padding_num = 0;
   int cur_padding_num = 0;
 
   if (struct_type->getNumElements() != typeArrRef.size()) 
   {
     /* we need to handle compiler added internal paddings */
+    // 处理编译器增加的内部填充字段
     if (struct_type->getNumElements() < typeArrRef.size()) 
     {
       errs() << "Err: Type num less than DIType num.\n";
@@ -1999,26 +2072,29 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
       return -1;
     }
 
+    // 结构体的元素数量包括实际成员数量和填充字段数量
     total_padding_num = struct_type->getNumElements() - typeArrRef.size();
   }
 
-  // errs() << "Handling struct elements total num: " << typeArrRef.size() << "\n";
+  errs() << "Handling struct elements total num: " << typeArrRef.size() << "\n";
 
   for (unsigned i = 0; i < typeArrRef.size(); i++) 
   {
     /* skip padding array */
     auto tmp_init = struct_init->getAggregateElement(i + cur_padding_num);
+
     if (isa<UndefValue>(tmp_init)) 
     {
-      // errs() << " array i: " << i << "\n";
+      // errs() << "array i: " << i << "\n";
       // errs() << "padding array i: " << i + cur_padding_num << "\n";
 
       cur_padding_num++; /* one padding identified */
 
       /**
        * Note that since we take typeArrRef.size() as the loop time,
-       * the final padding array, if any, will alway be skipped.
+       * the final padding array, if any, will always be skipped.
       */
+
       if (cur_padding_num > total_padding_num) 
       {
         errs() << "Err: cur_padding_num(" << cur_padding_num << ") "
@@ -2039,17 +2115,19 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
       auto struct_di_type_name
             = dbgutils::getSourceLevelTypeName(*struct_di_type, true);
 
+      // 检查元素的初始化值是否为零值或指针为空值
       if (isNullInitializer(ele_init)) 
       {
-        // errs() << ele_di_type_name << " has null initilizer, skip.\n";
+        errs() << "(" << ele_di_type_name << ")" << " has null initilizer, skip.\n";
         continue;
       }
 
-      // errs() << "Handling element[" << i + cur_padding_num << "]: " 
-      //        << dbgutils::getSourceLevelTypeName(*ele_di_type, false) << " "
-      //        << ele_di_type_name << "\n";
+      errs() << "Handling element[" << i + cur_padding_num << "]: " 
+             << dbgutils::getSourceLevelTypeName(*ele_di_type, false) << " "
+             << dbgutils::getSourceLevelVariableName(*ele_di_type) << "\n";
 
       /* handle function ptr and identify specified func */
+      // 处理函数指针识别指定函数
       if (dbgutils::isFuncPointerType(*ele_di_type)) 
       {
         bool isStructNameMatch = !struct_name.empty() && struct_di_type_name == struct_name;
@@ -2067,13 +2145,13 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
             if (FnPtr->isCast() && isa<Function>(FnPtr->getOperand(0))) 
             {
               f = cast<Function>(FnPtr->getOperand(0));
-              // errs() << "." << func_name << "(): " << f->getName().str() << "\n";
+              errs() << "." << func_name << "(): " << f->getName().str() << "\n";
             }
           } 
 
           else if (f = dyn_cast<llvm::Function>(ele_init)) 
           {
-            // errs() << "." << func_name << "(): " << f->getName().str() << "\n";
+            errs() << "." << func_name << "(): " << f->getName().str() << "\n";
           }
 
           markFunction(set, f, func_type);
@@ -2081,22 +2159,27 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
       }
 
       /* handle nested struct field recursively */
+      // 处理嵌套结构体（使用递归）
       if (ele_type->isStructTy()) 
       {
-        // errs() << ele_di_type_name << "\n";
-        // if (auto comp_dt = dyn_cast<DICompositeType>(ele_di_type)) {
+        errs() << ele_di_type_name << " is a struct.\n";
+
+        // if (auto comp_dt = dyn_cast<DICompositeType>(ele_di_type)) 
+        // {
         //   errs() << ele_di_type_name << " is of DICompositeType.\n";
-        // } else if (auto deri_dt = dyn_cast<DIDerivedType>(ele_di_type)) {
+        // } 
+        // else if (auto deri_dt = dyn_cast<DIDerivedType>(ele_di_type)) 
+        // {
         //   errs() << ele_di_type_name << " is of DIDerivedType.\n";
         // }
 
+        // 获取最底层的类型（递归移除派生类型，直到找到最基础的类型）
         auto lowest_di_type = dbgutils::getLowestDIType(*ele_di_type);
 
         if (auto t = dyn_cast<StructType>(ele_type)) 
         {
           ret = identifyFuncPtrHelper(struct_name, func_name, set, func_type,
-                                      ele_init, lowest_di_type, t, 
-                                      depth + 1);
+                                      ele_init, lowest_di_type, t, depth + 1);
         } 
         else 
         {
@@ -2136,7 +2219,8 @@ int drvana::DriverAnalyzerPass::identifyFuncPtrHelper(
   return ret;
 }
 
-/* each Function in set has a corresponding FuncWrapper */
+
+// 识别递归类型函数
 int drvana::DriverAnalyzerPass::identifyRecursiveTypeFuncs (
     std::set<Function *> &set,
     drvana::FuncType t) 
@@ -2158,7 +2242,7 @@ int drvana::DriverAnalyzerPass::identifyRecursiveTypeFuncs (
     Function *func = func_queue.front();
     func_queue.pop();
 
-    // errs() << "analyzing " << func->getName().str() << "() callees.\n";
+    errs() << "analyzing " << func->getName().str() << "() callees.\n";
 
     /* get all callee from PDG */
     if (!_PDG->hasFuncWrapper(*func)) 
@@ -2167,17 +2251,22 @@ int drvana::DriverAnalyzerPass::identifyRecursiveTypeFuncs (
       return -1;
     }
 
+    /* Each Function in set has a corresponding FuncWrapper */
     FunctionWrapper *func_wrapper = _PDG->getFuncWrapper(*func);
 
     /* iterate through all call instructions */
     for (auto call_i : func_wrapper->getCallInsts()) 
     {
+
       /**
        * Since we only have driver code (Ksplit merges driver code together 
        * with Linux kernel), only invocations on driver internal funcs
        * has corresponding CallWrapper and we don't concern with external
        * Linux kernel functions.
+       * 
+       * 我们只考虑对驱动程序内部函数的调用，不考虑外部linux内核函数
       */
+
       CallWrapper *call_wrapper = _PDG->getCallWrapper(*call_i);
       if (call_wrapper != nullptr) 
       {
@@ -2185,7 +2274,7 @@ int drvana::DriverAnalyzerPass::identifyRecursiveTypeFuncs (
 
         if (f != nullptr) 
         {
-          // errs() << "checking " << f->getName().str() << "\n";
+          errs() << "checking " << f->getName().str() << "\n";
 
           /* skip checked ones */
           if (checked_funcs.find(f) != checked_funcs.end())
@@ -2196,8 +2285,9 @@ int drvana::DriverAnalyzerPass::identifyRecursiveTypeFuncs (
           func_queue.push(f);
           markFunction(set, f, t);
 
-          // errs() << "init callee: " << f->getName().str() << "()\n";
-        } 
+          errs() << "init callee: " << f->getName().str() << "()\n";
+        }
+
         else 
         {
           errs() << "invalid Function node.\n";

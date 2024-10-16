@@ -27,7 +27,9 @@ DIType *drvana::FunctionWrapper::getArgDIType(Argument &arg)
     DILocalVariable *di_local_var = dbg_declare_inst->getVariable();
     if (!di_local_var)
       continue;
-    if (di_local_var->getArg() == arg.getArgNo() + 1 && !di_local_var->getName().empty() && di_local_var->getScope()->getSubprogram() == _func->getSubprogram())
+    if (di_local_var->getArg() == arg.getArgNo() + 1 && 
+      !di_local_var->getName().empty() && 
+      di_local_var->getScope()->getSubprogram() == _func->getSubprogram())
       return di_local_var->getType();
   }
   return nullptr;
@@ -40,21 +42,18 @@ void drvana::FunctionWrapper::buildFormalTreeForArgs()
     DILocalVariable* di_local_var = getArgDILocalVar(*arg);
     AllocaInst* arg_alloca_inst = getArgAllocaInst(*arg);
     
-    // 缺少调试信息
+    // 参数缺少调试信息或者没有内存分配指令
     if (di_local_var == nullptr || arg_alloca_inst == nullptr)
     {
-      errs() << "empty di local var: " << _func->getName().str() 
-      << (di_local_var == nullptr) << " - " << (arg_alloca_inst == nullptr) 
-      << "\n";
+      // errs() << "empty di local var: " << _func->getName().str() 
+      // << (di_local_var == nullptr) << " - " << (arg_alloca_inst == nullptr) 
+      // << "\n";
       continue;
     }
 
     Tree *arg_formal_in_tree = new Tree(*arg);
-    TreeNode *formal_in_root_node = new TreeNode(*_func, 
-                                                  di_local_var->getType(), 
-                                                  0, 
-                                                  nullptr, 
-                                                  arg_formal_in_tree, 
+    TreeNode *formal_in_root_node = new TreeNode(*_func, di_local_var->getType(), 
+                                                  0, nullptr, arg_formal_in_tree, 
                                                   GraphNodeType::FORMAL_IN);
     formal_in_root_node->setDILocalVariable(*di_local_var);
     auto addr_taken_vars = pdgutils::computeAddrTakenVarsFromAlloc(*arg_alloca_inst);
@@ -86,7 +85,8 @@ void drvana::FunctionWrapper::buildFormalTreesForRetVal()
 {
   Tree* ret_formal_in_tree = new Tree();
   DIType* func_ret_di_type = dbgutils::getFuncRetDIType(*_func);
-  TreeNode* ret_formal_in_tree_root_node = new TreeNode(*_func, func_ret_di_type, 0, nullptr, ret_formal_in_tree, GraphNodeType::FORMAL_IN);
+  TreeNode* ret_formal_in_tree_root_node = new TreeNode(*_func, func_ret_di_type, 0, 
+                                                        nullptr, ret_formal_in_tree, GraphNodeType::FORMAL_IN);
   for (auto ret_inst : _return_insts)
   {
     auto ret_val = ret_inst->getReturnValue();
@@ -106,6 +106,7 @@ void drvana::FunctionWrapper::buildFormalTreesForRetVal()
 
   Tree* ret_formal_out_tree = new Tree(*ret_formal_in_tree);
   TreeNode *ret_formal_out_tree_root_node = ret_formal_out_tree->getRootNode();
+  
   // copy address variables
   for (auto addr_var : ret_formal_in_tree_root_node->getAddrVars())
   {
@@ -122,9 +123,13 @@ DILocalVariable *drvana::FunctionWrapper::getArgDILocalVar(Argument &arg)
   {
     DILocalVariable *di_local_var = dbg_declare_inst->getVariable();
     if (!di_local_var)
-      continue;
+      continue;  
+      
     // if (di_local_var->getArg() == arg.getArgNo() + 1 && !di_local_var->getName().empty() && di_local_var->getScope()->getSubprogram() == _func->getSubprogram())
-    if (di_local_var->getArg() == arg.getArgNo() + 1 && !di_local_var->getName().empty() && di_local_var->getScope()->getSubprogram() == _func->getSubprogram())
+
+    if (di_local_var->getArg() == arg.getArgNo() + 1 && 
+      !di_local_var->getName().empty() && 
+      di_local_var->getScope()->getSubprogram() == _func->getSubprogram())
       return di_local_var;
   }
   return nullptr;
@@ -137,7 +142,9 @@ AllocaInst *drvana::FunctionWrapper::getArgAllocaInst(Argument &arg)
     DILocalVariable *di_local_var = dbg_declare_inst->getVariable();
     if (!di_local_var)
       continue;
-    if (di_local_var->getArg() == arg.getArgNo() + 1 && !di_local_var->getName().empty() && di_local_var->getScope()->getSubprogram() == _func->getSubprogram())
+    if (di_local_var->getArg() == arg.getArgNo() + 1 && 
+      !di_local_var->getName().empty() && 
+      di_local_var->getScope()->getSubprogram() == _func->getSubprogram())
     {
       if (AllocaInst* ai = dyn_cast<AllocaInst>(dbg_declare_inst->getVariableLocation()))
         return ai;
@@ -185,11 +192,13 @@ std::set<Value *> drvana::FunctionWrapper::computeAddrVarDerivedFromArg(Argument
   return ret;
 }
 
-bool drvana::FunctionWrapper::isOfFuncType(drvana::FuncType type) {
+bool drvana::FunctionWrapper::isOfFuncType(drvana::FuncType type) 
+{
   return func_types.find(type) != func_types.end();
 }
 
-static inline void printTypeHelper(drvana::FuncType type) {
+static inline void printTypeHelper(drvana::FuncType type) 
+{
   switch(type) {
     case drvana::FuncType::INIT:
       errs() << "init & config; ";
@@ -217,8 +226,10 @@ static inline void printTypeHelper(drvana::FuncType type) {
   }
 }
 
-void drvana::FunctionWrapper::printFuncType() {
-  for (auto iter : func_types) {
+void drvana::FunctionWrapper::printFuncType() 
+{
+  for (auto iter : func_types) 
+  {
     printTypeHelper(iter);
   }
 }

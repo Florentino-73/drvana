@@ -178,6 +178,7 @@ AliasResult drvana::DataDependencyGraphPass::queryAliasUnderApproximate(Value &v
     if (gep->getPointerOperand() == &v2 && gep->hasAllZeroIndices())
       return MustAlias;
   }
+  
   return NoAlias;
 }
 

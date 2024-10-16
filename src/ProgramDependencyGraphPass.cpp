@@ -639,6 +639,7 @@ std::set<drvana::Node *> drvana::ProgramDependencyGraphPass::getAliasNodes(drvan
   std::queue<Node *> node_queue;
   std::set<Node *> seen_nodes;
   std::set<Node *> alias_nodes;
+  
   node_queue.push(&n);
   while (!node_queue.empty())
   {
@@ -654,6 +655,7 @@ std::set<drvana::Node *> drvana::ProgramDependencyGraphPass::getAliasNodes(drvan
       alias_nodes.insert(alias_node);
     }
   }
+
   return alias_nodes;
 }
 

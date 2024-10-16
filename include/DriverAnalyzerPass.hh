@@ -19,11 +19,8 @@ namespace drvana
       static char ID;
 
       DriverAnalyzerPass(): llvm::ModulePass(ID){};
-
       bool runOnModule(llvm::Module &M) override;
-
       void getAnalysisUsage(llvm::AnalysisUsage &AU) const override;
-
       llvm::StringRef getPassName() const override { return "Driver Analyzer"; }
 
       void identifyStateVars(llvm::Module &M);
@@ -33,6 +30,8 @@ namespace drvana
       void identifyIOFuncs(llvm::Module &M);
       void identifyIRQHandlers(llvm::Module &M);
       void identifyUtilityFuncs(llvm::Module &M);
+
+      void analyzeGlobalAliases(llvm::Module &M);
 
     private:
       llvm::Module *_module;
@@ -79,9 +78,8 @@ namespace drvana
 
       int analyzeGlobalVarExternalFuncAccessStatus(llvm::Module &M);
       int markGlobalVarFieldFuncCallArgTag(TreeNode *tree_node);
-      int markGlobalVarFieldFuncCallRetTag(
-          llvm::Value *ret_v,
-          llvm::Function *func);
+      int markGlobalVarFieldFuncCallRetTag(llvm::Value *ret_v,
+                                           llvm::Function *func);
 
       void printGlobalVarTypeTreeAccessStatus();
       void printGlobalVarTypeTreeAccessStatusHelper(TreeNode *tree_node);

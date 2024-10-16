@@ -25,4 +25,5 @@ namespace drvana
     llvm::MemoryDependenceResults *_mem_dep_res;
   };
 } // namespace drvana
+
 #endif

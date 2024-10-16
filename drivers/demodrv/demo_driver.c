@@ -155,10 +155,6 @@ int example_i2c_write_byte(u8 command, u8 value)
     return 0;
 }
 
-static struct irqaction demo_irq_action = {
-    .handler = irqaction_irq_handler,
-};
-
 struct regs {
     char *reg_char_ptr1;
     char *reg_char_ptr2;
@@ -329,6 +325,10 @@ static struct platform_driver example_driver = {
     },
     .probe = example_probe,
     .remove = example_remove,
+};
+
+static struct irqaction demo_irq_action = {
+    .handler = irqaction_irq_handler,
 };
 
 struct irqaction_wrapper2 {
