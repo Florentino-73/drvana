@@ -7,12 +7,12 @@ namespace drvana
   {
     CALL,
     IND_CALL,
-    CONTROL, // control dependence edges
-    CONTROL_FLOW, // control flow edges
+    CONTROL,          // control dependence edges
+    CONTROL_FLOW,     // control flow edges
     DATA_DEF_USE,
     DATA_RAW,
     DATA_READ,
-    DATA_ALIAS,
+    DATA_ALIAS,       // data alias edge
     DATA_RET,
     PARAMETER_IN,
     PARAMETER_OUT,

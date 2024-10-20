@@ -8,11 +8,13 @@ char drvana::ProgramDependencyGraphPass::ID = 0;
 cl::opt<bool> FieldSensitive("fs", cl::desc("Field Sensitive"),
                                    cl::value_desc("field_sensitive"),
                                    cl::init(true));
+
 cl::opt<bool, true> EAS("analysis-stats", 
                         cl::desc("enable printing analysis stats"), 
                         cl::value_desc("analysis_stats"), 
                         cl::location(drvana::EnableAnalysisStats), 
                         cl::init(false));
+                        
 cl::opt<bool, true> DBG("debug-verbose", 
                         cl::desc("enable printing verbose debug info"), 
                         cl::value_desc("verbose-debug"), 
