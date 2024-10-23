@@ -127,9 +127,13 @@ namespace drvana
       std::unordered_set<llvm::Value *> &getValues() { return _values; }
       bool hasValue() { return !_values.empty(); }
 
+      // alias
+      void checkAlias(std::unordered_set<llvm::Value*>& aliases);
+
       void print(llvm::raw_fd_ostream &output_file);
       void print();
       void printTypeNode(llvm::raw_fd_ostream &output_file, int indent);
+      void printTypeNode(int indent);
       void printTreeNodeAccessInfo();
 
     public:
@@ -190,6 +194,7 @@ namespace drvana
     void print(llvm::raw_fd_ostream &output_file);
     void print();
     void printTypeTree(llvm::raw_fd_ostream &output_file);
+    void printTypeTree();
     
     void build(int max_tree_depth = 6);
     llvm::Value *getBaseVal() { return _base_val; }

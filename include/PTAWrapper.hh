@@ -16,14 +16,18 @@ namespace drvana
     PTAWrapper(PTAWrapper &&) = delete;
     PTAWrapper &operator=(const PTAWrapper &) = delete;
     PTAWrapper &operator=(PTAWrapper &&) = delete;
+    
     static PTAWrapper &getInstance()
     {
       static PTAWrapper ptaw{};
       return ptaw;
     }
+    
     void setupPTA(llvm::Module &M);
     bool hasPTASetup() { return (_ander_pta != nullptr); }
     llvm::AliasResult queryAlias(llvm::Value &v1, llvm::Value &v2);
+
+    SVF::AndersenWaveDiff* getAndersenWaveDiff() { return _ander_pta; }
 
   private:
     SVF::AndersenWaveDiff *_ander_pta;

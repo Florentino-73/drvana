@@ -36,6 +36,7 @@ int drvana::TreeNode::expandNode()
   // expand debugging information here
   if (_node_di_type == nullptr)
     return 0;
+
   DIType* dt = dbgutils::stripMemberTag(*_node_di_type);
   dt = dbgutils::stripAttributes(*dt);
 
@@ -76,6 +77,7 @@ int drvana::TreeNode::expandNode()
   return 0;
 }
 
+// 从父节点计算地址变量
 void drvana::TreeNode::computeDerivedAddrVarsFromParent()
 {
   if (!_parent_node)
@@ -88,6 +90,7 @@ void drvana::TreeNode::computeDerivedAddrVarsFromParent()
   // handle struct pointer
   auto grand_parent_node = _parent_node->getParentNode();
   // TODO: now hanlde struct specifically, but should also verify on other aggregate pointer types
+
   
   if (grand_parent_node != nullptr && 
       dbgutils::isStructType(*_parent_node->getDIType()) && 
@@ -98,17 +101,32 @@ void drvana::TreeNode::computeDerivedAddrVarsFromParent()
   else
     base_node_addr_vars = _parent_node->getAddrVars();
 
+  // 判断父节点是否是结构体类型
   bool is_struct_field = false;
   if (dbgutils::isStructType(*_parent_node->getDIType()))
     is_struct_field = true;
 
+  /**
+   * 遍历地址变量，对他们的 user 分类讨论：
+   * Load 指令 (LoadInst)：用于从内存地址加载数据。
+   * GetElementPtr 指令 (GetElementPtrInst)：用于计算结构体或数组中的元素的地址。
+   * 
+   * Load 指令是数据访问指令，它不改变地址，只是从给定的地址中提取数据。
+   * 在结构体字段的情况下，程序不希望把父级指针的 Load 指令继承下来，因为字段（例如 p->b） 
+   * 应该只从特定的内存位置加载数据，而不应直接从父结构体指针处加载。
+   * 
+   * GEP 是一种用于计算地址的指令。它用于导航到结构体的特定字段。
+   * 对于一个结构体指针，如果我们要访问某个字段（例如 p->b），我们首先需要通过 GEP 来计算偏
+   * 移，然后再使用这个偏移访问内存。如果某个GEP指令的偏移量与当前节点的调试信息偏移量相匹
+   * 配，则说明该GEP指令是在处理我们感兴趣的字段，因此需要记录下来。
+   */
   for (auto base_node_addr_var : base_node_addr_vars)
   {
     if (base_node_addr_var == nullptr)
       continue;
     for (auto user : base_node_addr_var->users())
     {
-      // handle load instruction, field should not inherit the load inst from the sturct pointer.
+      // handle load instruction, field should not inherit the load inst from the struct pointer.
       if (LoadInst *li = dyn_cast<LoadInst>(user))
       {
         if (!is_struct_field)
@@ -249,6 +267,30 @@ static void inline printIndent(int times)
   }
 }
 
+void drvana::TreeNode::checkAlias(std::unordered_set<llvm::Value *> &aliases)
+{
+  // 如果当前节点的地址变量集合不为空，进行比较
+  if (!_addr_vars.empty()) 
+  {
+    for (auto addr_var : _addr_vars) 
+    {
+      // 遍历当前节点的所有地址变量，检测与已知别名的关系
+      if (aliases.find(addr_var) != aliases.end()) 
+      {
+          errs() << "Alias detected between: " << addr_var << "\n";
+      }
+      // 添加当前节点的地址变量到别名集合
+      aliases.insert(addr_var);
+    }
+  }
+  
+  // 递归检查子节点
+  for (auto child : _children) 
+  {
+    child->checkAlias(aliases);
+  }
+}
+
 // 打印一个全局变量树的结构
 void drvana::Tree::print(llvm::raw_fd_ostream &output_file)
 {
@@ -313,14 +355,17 @@ void drvana::TreeNode::print(llvm::raw_fd_ostream &output_file)
 
 void drvana::Tree::print()
 {
+  // 获取根节点的调试信息类型，进一步得到类型名称和变量名称
   auto root_di_type = _root_node->getChildNodes()[0]->getDIType();
   auto root_struct_name = dbgutils::getSourceLevelTypeName(*root_di_type);
   auto root_var_name = dbgutils::getSourceLevelVariableName(*root_di_type);
 
+  // 打印根节点（由于 LLVM IR 中每个变量都是由指向该变量的指针表示，所以根节点是 * ）
   errs() << "Printing Tree for [" 
-         << root_struct_name << "] ["
+         << root_struct_name << "*] ["
          << root_var_name << "] \n";
 
+  // 递归打印子节点
   _root_node->print();
 
   errs() << "\n\n";
@@ -328,8 +373,8 @@ void drvana::Tree::print()
 
 void drvana::TreeNode::print() 
 {
-  DIType *dt = nullptr;
-  bool extra_star = false;
+  DIType *dt = nullptr;       // 当前节点的调试信息类型
+  bool extra_star = false;    // 表示是否是从子节点推导而来 
 
   if (_node_di_type == nullptr) 
   {
@@ -350,13 +395,17 @@ void drvana::TreeNode::print()
   auto type_name = dbgutils::getSourceLevelTypeName(*dt);
   auto var_name = dbgutils::getSourceLevelVariableName(*dt);
 
-  printIndent(_depth);
+  for (int i = 0; i < _depth; i++) 
+  {
+    errs() << "  ";
+  }
 
   errs() << "[" << type_name 
          << (extra_star ? "*" : "")
          << "] [" << var_name << "] (" 
-         << this->getValues().size() 
-         << ")\n";
+         << this->getValues().size() << ") "
+         << (extra_star ? "(null type)" : "")
+         << "\n";
 
   for (auto child : _children) 
   {
@@ -408,13 +457,66 @@ void drvana::TreeNode::printTypeNode(
     output_file << "  ";
   }
 
-  output_file << "[" << type_name << (extra_star ? "*" : "")
+  output_file << "[" << type_name 
+              << (extra_star ? "*" : "")
               << "] [" << var_name << "] (" 
               << this->getValues().size() << ")\n";
 
   for (auto child : _children) 
   {
     child->printTypeNode(output_file, indent + 1);
+  }
+}
+
+void drvana::Tree::printTypeTree()
+{
+  auto root_di_type = _root_node->getChildNodes()[0]->getDIType();
+  auto root_struct_name = dbgutils::getSourceLevelTypeName(*root_di_type);
+  auto root_var_name = dbgutils::getSourceLevelVariableName(*root_di_type);
+
+  errs() << "Printing Type Tree for [" 
+              << root_struct_name << "*] ["
+              << root_var_name << "] \n";
+
+  _root_node->printTypeNode(0);
+
+  errs() << "\n\n";
+}
+
+void drvana::TreeNode::printTypeNode(int indent) 
+{
+  /* skip value node */
+  DIType *dt = nullptr;
+  bool extra_star = false;
+
+  if (_node_di_type == nullptr) 
+  {
+    for (auto child : _children) 
+    {
+      child->printTypeNode(indent);
+    }
+    return;
+  } 
+  else 
+  {
+    dt = _node_di_type;
+  }
+
+  auto type_name = dbgutils::getSourceLevelTypeName(*dt);
+  auto var_name = dbgutils::getSourceLevelVariableName(*dt);
+
+  for (int i = 0; i < indent; i++) 
+  {
+    errs() << "  ";
+  }
+
+  errs() << "[" << type_name << (extra_star ? "*" : "")
+         << "] [" << var_name << "] (" 
+         << this->getValues().size() << ")\n";
+
+  for (auto child : _children) 
+  {
+    child->printTypeNode(indent + 1);
   }
 }
 

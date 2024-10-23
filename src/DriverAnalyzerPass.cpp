@@ -44,25 +44,28 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
   _module = &M;
   _PDG = &ProgramGraph::getInstance();
 
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  CallGraph &call_g = CallGraph::getInstance();
+
   if (!_PDG->isBuild()) 
   {
     errs() << "PDG has not been built yet.\n";
     return false;
   }
 
-  // 标识驱动状态变量
+  // 标识驱动程序的状态变量
   identifyStateVars(M);
 
-  // 构建并打印全局变量树
+  // 构建并打印全局变量 VT-Tree 
   buildTreeForGlobalVar(M);
   printGlobalVarTrees(M);
 
-  // 分析全局变量的外部函数访问状态
-  analyzeGlobalVarExternalFuncAccessStatus(M);
-  // 分析全局变量的数据访问状态
-  analyzeGlobalVarDataAccessStatus(M);
-  // 打印全局变量类型树访问状态
-  printGlobalVarTypeTreeAccessStatus();
+  // // 分析全局变量的外部函数访问状态
+  // analyzeGlobalVarExternalFuncAccessStatus(M);
+  // // 分析全局变量的数据访问状态
+  // analyzeGlobalVarDataAccessStatus(M);
+  // // 打印全局变量类型树访问状态
+  // printGlobalVarTypeTreeAccessStatus();
 
   // 全局变量别名分析
   analyzeGlobalAliases(M);
@@ -138,8 +141,8 @@ void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M)
 
 void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 {
-  // print all global vars
-  errs() << "\n**********Identify State Variables***************\n";
+  // print all of the no-constant global vars 
+  errs() << "\n********** Identify State Variables ***************\n";
   errs() << "-------------------------------------------------------\n";
   
   for (auto &global_var : M.getGlobalList()) 
@@ -183,8 +186,10 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
     //   errs() << "\n";
     // }
 
-    errs() << "-------------------------------------------------------\n";
-  }
+    // errs() << "----------------------------------\n";
+  }   
+
+  errs() << "-------------------------------------------------------\n";
 }
 
 static void inline printIndent(int times) 
@@ -199,7 +204,7 @@ void drvana::DriverAnalyzerPass::addValueToTreeNode(
     llvm::Value *v)
 {
   /* create a new value-tree reverse map entry for new value */
-  // 一个TreeNode节点中维护了一个values_map存储值-节点的映射
+  // 一个 TreeNode 节点中维护了一个 values_map 存储值-节点的映射
   // 检查新值是否存在该映射中并更新映射
   if (tree_node->getValues().find(v) == tree_node->getValues().end()) 
   {
@@ -255,7 +260,8 @@ int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
   auto leaf_idx = gep_i->idx_end();
   leaf_idx--;
 
-  /* handle all internal nodes which are assured of struct type */
+  /* handle all internal nodes which are assured of struct type
+     处理所有确定为struct类型的内部节点 */
   for (; idx != gep_i->idx_end(); idx++) 
   {
     /*
@@ -283,7 +289,7 @@ int drvana::DriverAnalyzerPass::expandStructPtrNodeWithGep(
         // 确保 DIType 是一个 DICompositeType，并检索子元素的 DIType。
         current_dt = dbgutils::stripMemberTag(*current_dt);
         current_dt = dbgutils::stripAttributes(*current_dt);
-
+        
         auto compType = dyn_cast<DICompositeType>(current_dt);
         if (!compType) 
         {
@@ -622,7 +628,7 @@ int drvana::DriverAnalyzerPass::expandNonStructPtrNode(
   std::set<Value *> child_values;
   child_values.clear();
 
-  // 对每个值的user进行检查，如果user是一个 LoadInst 指令，将其添加到 child_values 集合中。
+  // 对每个值的 user 进行检查，如果 user 是一个 LoadInst 指令，将其添加到 child_values 集合中。
   for (auto value : value_set) 
   {
     for (auto user : value->users()) 
@@ -866,22 +872,37 @@ int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M)
 
 void drvana::DriverAnalyzerPass::printGlobalVarTrees(llvm::Module &M) 
 {
-  // 打印全局变量树到文件中（也可以打印到控制台）
-  std::error_code EC;
-  llvm::raw_fd_ostream output_file("output.txt", EC, llvm::sys::fs::OF_Text);
+  // 打印全局变量树到文件中
+  // std::error_code EC;
+  // llvm::raw_fd_ostream output_file("output.txt", EC, llvm::sys::fs::OF_Text);
 
-  output_file << "--------- Printing Tree Nodes .... ---------\n\n\n";
+  // output_file << "--------- Printing Tree Nodes .... ---------\n\n\n";
+
+  // for (auto gv : _global_vars) 
+  // {
+  //   _gv_tree_map[gv]->print(output_file);
+  // }
+
+  // output_file << "--------- Printing Type Tree Nodes .... ---------\n\n\n";
+
+  // for (auto gv : _global_vars) 
+  // {
+  //   _gv_tree_map[gv]->printTypeTree(output_file);
+  // }
+
+  // 打印全局变量树到控制台中
+  errs() << "------------ Printing Tree Nodes -------------\n\n";
 
   for (auto gv : _global_vars) 
   {
-    _gv_tree_map[gv]->print(output_file);
+    _gv_tree_map[gv]->print();
   }
 
-  output_file << "--------- Printing Type Tree Nodes .... ---------\n\n\n";
+  errs() << "------------ Printing Type Tree Nodes --------------\n\n";
 
   for (auto gv : _global_vars) 
   {
-    _gv_tree_map[gv]->printTypeTree(output_file);
+    _gv_tree_map[gv]->printTypeTree();
   }
 }
 
@@ -1490,46 +1511,65 @@ void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M)
     {
       // 检查是否是全局变量
       if (const GlobalVariable *GV = dyn_cast<GlobalVariable>(aliasee)) 
-        errs() << "  Alias points to global variable: " << GV->getName() << "\n";
+        errs() << "  Alias points to global variable: " << GV->getName() << "\n\n";
       // 检查是否是函数
       else if (const Function *F = dyn_cast<Function>(aliasee)) 
-        errs() << "  Alias points to function: " << F->getName() << "\n";
+        errs() << "  Alias points to function: " << F->getName() << "\n\n";
       else 
         errs() << "  Alias points to an unknown global object.\n";
     } 
     else 
-      errs() << "  Could not resolve aliasee for alias: " << GA.getName() << "\n";
+      errs() << "  Could not resolve aliasee for alias: " << GA.getName() << "\n\n";
   }
 
-// 创建PAG（Pointer Assignment Graph）
-  SVFModule *svfModule = LLVMModuleSet::getLLVMModuleSet()->buildSVFModule(M);
-  PAGBuilder pagBuilder;
-  PAG *pag = pagBuilder.build(svfModule);
-
   // 创建Andersen指针分析对象
-  AndersenWaveDiff *ander = AndersenWaveDiff::createAndersenWaveDiff(pag);
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  if (!ptaw.hasPTASetup()) 
+  {
+    ptaw.setupPTA(M); 
+  }
+  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff(); 
 
   // 遍历模块中的全局变量
   for (auto &global : M.globals()) 
   {
-      if (global.hasName()) 
+    if (global.isConstant())
+      continue;
+
+    if (global.hasName()) 
+    {
+      errs() << "Global variable: " << global.getName() << "\n";
+
+      // 获取全局变量的指针信息并进行别名分析
+      NodeID node = ander->getPAG()->getValueNode(&global);
+      const PointsTo &pts = ander->getPts(node);
+
+      // 输出 Points-to 集合大小和节点编号
+      errs() << "Points-to set size: " << pts.count() << "\n";
+      for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it) 
       {
-          errs() << "Global variable: " << global.getName() << "\n";
-
-          // 获取全局变量的指针信息并进行别名分析
-          NodeID node = ander->getPAG()->getValueNode(&global);
-          const PointsTo &pts = ander->getPts(node);
-
-          errs() << "Points-to set size: " << pts.count() << "\n";
-          for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it) 
+        errs() << "Points-to node: " << *it << "\n";
+        
+        // 进一步检查该 Points-to 节点是否与其他全局变量指向同一位置（别名检测）
+        for (auto &otherGlobal : M.globals()) 
+        {
+          if (&global != &otherGlobal && otherGlobal.hasName()) 
           {
-              errs() << "Points-to node: " << *it << "\n";
-          }
-      }
-  }
+            NodeID otherNode = ander->getPAG()->getValueNode(&otherGlobal);
+            const PointsTo &otherPts = ander->getPts(otherNode);
 
-  // 释放指针分析对象
-  delete ander;
+            // 检查当前指向的节点是否也在其他全局变量的Points-to集合中
+            if (otherPts.test(*it)) 
+            {
+              errs() << "Alias detected between "
+                      << global.getName() << " and "
+                      << otherGlobal.getName() << "\n";
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 

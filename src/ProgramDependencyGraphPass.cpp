@@ -14,7 +14,7 @@ cl::opt<bool, true> EAS("analysis-stats",
                         cl::value_desc("analysis_stats"), 
                         cl::location(drvana::EnableAnalysisStats), 
                         cl::init(false));
-                        
+
 cl::opt<bool, true> DBG("debug-verbose", 
                         cl::desc("enable printing verbose debug info"), 
                         cl::value_desc("verbose-debug"), 
@@ -48,7 +48,10 @@ bool drvana::ProgramDependencyGraphPass::runOnModule(Module &M)
   }
 
   if (!ptaw.hasPTASetup())
+  {
     ptaw.setupPTA(M);
+  }
+
   unsigned func_size = 0;
 
   // connect global tree with addr vars
@@ -307,20 +310,36 @@ void drvana::ProgramDependencyGraphPass::connectGlobalTreeWithAddrVars(Tree &glo
       if (!_PDG->hasNode(*addr_var))
         continue;
       auto addr_var_node = _PDG->getNode(*addr_var);
+      
+      // // 打印 addr_var_node 的信息
+      // if (addr_var_node != nullptr) 
+      // {
+      //   llvm::errs() << "addr_var_node Value: " << *addr_var_node->getValue() << "\n\n";
+      // } 
+      // else 
+      //   llvm::errs() << "addr_var_node is null\n";
+      
       current_node->addNeighbor(*addr_var_node, EdgeType::PARAMETER_IN);
       auto alias_nodes = addr_var_node->getOutNeighborsWithDepType(EdgeType::DATA_ALIAS);
+      
       for (auto alias_node : alias_nodes)
       {
         Value *alias_node_val = alias_node->getValue();
         if (alias_node_val == nullptr)
           continue;
+        
+        // // 打印 alias_node 的信息
+        // llvm::errs() << "Alias Node Value: " << *alias_node_val << "\n";
+
         if (parent_node_addr_vars.find(alias_node_val) != parent_node_addr_vars.end())
           continue;
+        
         if (GetElementPtrInst *gep = dyn_cast<GetElementPtrInst>(alias_node_val))
         {
           if (!gep->hasAllZeroIndices())
             continue;
         }
+
         current_node->addNeighbor(*alias_node, EdgeType::PARAMETER_IN);
         current_node->addAddrVar(*alias_node_val);
       }
@@ -349,7 +368,7 @@ void drvana::ProgramDependencyGraphPass::connectFormalInTreeWithAddrVars(Tree &f
     std::unordered_set<Value *> parent_node_addr_vars;
     if (parent_node != nullptr)
       parent_node_addr_vars = parent_node->getAddrVars();
-
+    
     for (auto addr_var : current_node->getAddrVars())
     {
       if (!_PDG->hasNode(*addr_var))
@@ -389,6 +408,7 @@ void drvana::ProgramDependencyGraphPass::connectFormalOutTreeWithAddrVars(Tree &
   TreeNode *root_node = formal_out_tree.getRootNode();
   std::queue<TreeNode *> node_queue;
   node_queue.push(root_node);
+  
   while (!node_queue.empty())
   {
     TreeNode *current_node = node_queue.front();
@@ -421,6 +441,7 @@ void drvana::ProgramDependencyGraphPass::connectActualInTreeWithAddrVars(Tree &a
   std::set<Instruction *> insts_before_ci = pdgutils::getInstructionBeforeInst(ci);
   std::queue<TreeNode *> node_queue;
   node_queue.push(root_node);
+  
   while (!node_queue.empty())
   {
     TreeNode *current_node = node_queue.front();
@@ -438,6 +459,7 @@ void drvana::ProgramDependencyGraphPass::connectActualInTreeWithAddrVars(Tree &a
       auto addr_var_node = _PDG->getNode(*addr_var);
       auto alias_nodes = addr_var_node->getOutNeighborsWithDepType(EdgeType::DATA_ALIAS);
       addr_var_node->addNeighbor(*current_node, EdgeType::PARAMETER_IN);
+      
       for (auto alias_node : alias_nodes)
       {
         auto alias_node_val = alias_node->getValue();
@@ -614,7 +636,7 @@ void drvana::ProgramDependencyGraphPass::conntectFormalInTreeWithInterprocReacha
       if (n->getFunc() == current_func)
       {
         // if (current_func->getName() == "msr_open")
-        //   errs() << "find inter proc addr var: " << dbgutils::getSourceLevelTypeName(*current_node->getDIType()) << " - " << *n->getValue() << " - " << current_func->getName() << "\n";
+        // errs() << "find inter proc addr var: " << dbgutils::getSourceLevelTypeName(*current_node->getDIType()) << " - " << *n->getValue() << " - " << current_func->getName() << "\n";
         if (current_node->getDIType() != nullptr && !dbgutils::isPointerType(*current_node->getDIType()))
         {
           auto parent_node = current_node->getParentNode();
