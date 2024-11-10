@@ -8,9 +8,8 @@
 #include "SVF-FE/PAGBuilder.h"
 #include "SVF-FE/SVFIRBuilder.h"
 #include "SVF-FE/LLVMUtil.h"
+#include "SVF-FE/Graph2Json.h"
 #include "WPA/Andersen.h"
-
-#include "PTAWrapper.hh"
 
 using namespace llvm;
 using namespace SVF;
@@ -44,9 +43,6 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
   _module = &M;
   _PDG = &ProgramGraph::getInstance();
 
-  PTAWrapper &ptaw = PTAWrapper::getInstance();
-  CallGraph &call_g = CallGraph::getInstance();
-
   if (!_PDG->isBuild()) 
   {
     errs() << "PDG has not been built yet.\n";
@@ -69,6 +65,7 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
 
   // 全局变量别名分析
   analyzeGlobalAliases(M);
+  
 
   // 识别驱动程序各类函数
   // identifyInitConfigFuncs(M);
@@ -142,7 +139,7 @@ void drvana::DriverAnalyzerPass::identifyExitFuncs(llvm::Module &M)
 void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 {
   // print all of the no-constant global vars 
-  errs() << "\n********** Identify State Variables ***************\n";
+  errs() << "\n************** Identify State Variables **************\n";
   errs() << "-------------------------------------------------------\n";
   
   for (auto &global_var : M.getGlobalList()) 
@@ -178,7 +175,7 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
     
     errs() << global_var_di_type_name << " " << global_var_name
            << (has_initializer ? " (initialized)" : " (uninitialized)")
-           << (is_struct_type ? " (struct)" : " (non-struct)") << "\n";
+           << (is_struct_type ? " (struct)" : " (non-struct)") << "\n\n";
 
     // for (auto user : global_var.users()) 
     // {
@@ -189,7 +186,6 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
     // errs() << "----------------------------------\n";
   }   
 
-  errs() << "-------------------------------------------------------\n";
 }
 
 static void inline printIndent(int times) 
@@ -833,10 +829,10 @@ int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M)
     if (gv_di_type == nullptr)
       continue;
 
-    errs() << "-----------------------------------\n";
-    errs() << "Building tree for "
-           << dbgutils::getSourceLevelTypeName(*gv_di_type) 
-           << " " << gv->getName().str() << "\n";
+    // errs() << "-----------------------------------\n";
+    // errs() << "Building tree for "
+    //        << dbgutils::getSourceLevelTypeName(*gv_di_type) 
+    //        << " " << gv->getName().str() << "\n";
 
     /* unwind typedef alike derived types */
     // 展开派生类型(e.g. typedef)，获取原始类型
@@ -865,7 +861,7 @@ int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M)
     _gv_tree_map.insert(std::make_pair(gv, gv_dt_tree));
   }
 
-  errs() << "-----------------------------------\n";
+  // errs() << "-----------------------------------\n";
 
   return 0;
 }
@@ -1498,80 +1494,169 @@ void drvana::DriverAnalyzerPass::printGlobalVarTypeTreeAccessStatusHelper
 
 void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M) 
 {
-  errs() << "\n**********Analyze Global Variables Aliases***************\n";
-  errs() << "-------------------------------------------------------\n";
-  
-  // 遍历模块中的所有全局别名
-  for (GlobalAlias &GA : M.aliases()) 
+  errs() << "\n************** Analyze Global Variables Aliases **************\n";
+  errs() << "--------------------------------------------------------------\n";
+
+  // aliasesAnalysis(M);
+
+  // andersonAnalysis(M);
+
+  // // 遍历模块中的所有函数
+  // for (Function &F : M) 
+  // {
+  //   if (F.getName() == "mmio_func1") 
+  //   {
+  //     analyzeFunctionAliases(F);
+  //   }
+  // }
+
+}
+
+
+// 分析函数中的指针别名
+void drvana::DriverAnalyzerPass::analyzeFunctionAliases(Function &F) 
+{
+  // 使用SVF获取函数中的指针分析结果
+  for (auto &I : instructions(F)) 
   {
-    errs() << "Found alias: " << GA.getName() << "\n";
-    
-    // 获取别名指向的对象（aliasee）
-    if (llvm::Constant *aliasee = dyn_cast<GlobalObject>(GA.getAliasee())) 
+    if (LoadInst *loadInst = dyn_cast<LoadInst>(&I)) 
     {
-      // 检查是否是全局变量
-      if (const GlobalVariable *GV = dyn_cast<GlobalVariable>(aliasee)) 
-        errs() << "  Alias points to global variable: " << GV->getName() << "\n\n";
-      // 检查是否是函数
-      else if (const Function *F = dyn_cast<Function>(aliasee)) 
-        errs() << "  Alias points to function: " << F->getName() << "\n\n";
-      else 
-        errs() << "  Alias points to an unknown global object.\n";
+      Value *ptr = loadInst->getPointerOperand();
+      analyzePointerAlias(ptr);
     } 
-    else 
-      errs() << "  Could not resolve aliasee for alias: " << GA.getName() << "\n\n";
-  }
-
-  // 创建Andersen指针分析对象
-  PTAWrapper &ptaw = PTAWrapper::getInstance();
-  if (!ptaw.hasPTASetup()) 
-  {
-    ptaw.setupPTA(M); 
-  }
-  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff(); 
-
-  // 遍历模块中的全局变量
-  for (auto &global : M.globals()) 
-  {
-    if (global.isConstant())
-      continue;
-
-    if (global.hasName()) 
+    
+    else if (StoreInst *storeInst = dyn_cast<StoreInst>(&I)) 
     {
-      errs() << "Global variable: " << global.getName() << "\n";
-
-      // 获取全局变量的指针信息并进行别名分析
-      NodeID node = ander->getPAG()->getValueNode(&global);
-      const PointsTo &pts = ander->getPts(node);
-
-      // 输出 Points-to 集合大小和节点编号
-      errs() << "Points-to set size: " << pts.count() << "\n";
-      for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it) 
-      {
-        errs() << "Points-to node: " << *it << "\n";
-        
-        // 进一步检查该 Points-to 节点是否与其他全局变量指向同一位置（别名检测）
-        for (auto &otherGlobal : M.globals()) 
-        {
-          if (&global != &otherGlobal && otherGlobal.hasName()) 
-          {
-            NodeID otherNode = ander->getPAG()->getValueNode(&otherGlobal);
-            const PointsTo &otherPts = ander->getPts(otherNode);
-
-            // 检查当前指向的节点是否也在其他全局变量的Points-to集合中
-            if (otherPts.test(*it)) 
-            {
-              errs() << "Alias detected between "
-                      << global.getName() << " and "
-                      << otherGlobal.getName() << "\n";
-            }
-          }
-        }
-      }
+      Value *ptr = storeInst->getPointerOperand();
+      analyzePointerAlias(ptr);
     }
   }
 }
 
+// 分析特定的指针别名
+void drvana::DriverAnalyzerPass::analyzePointerAlias(Value *ptr) 
+{
+  if (!ptr) return;
+
+  // 获取指针分析结果
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+
+
+
+
+}
+
+void drvana::DriverAnalyzerPass::aliasesAnalysis(llvm::Module &M)
+{
+  // 遍历模块中的所有全局别名
+  for (GlobalAlias &GA : M.aliases())
+  {
+    errs() << "Found alias: " << GA.getName() << "\n";
+
+    // 获取别名指向的对象（aliasee）
+    if (llvm::Constant *aliasee = dyn_cast<GlobalObject>(GA.getAliasee()))
+    {
+      // 检查是否是全局变量
+      if (const GlobalVariable *GV = dyn_cast<GlobalVariable>(aliasee))
+        errs() << "  Alias points to global variable: " << GV->getName() << "\n\n";
+      // 检查是否是函数
+      else if (const Function *F = dyn_cast<Function>(aliasee))
+        errs() << "  Alias points to function: " << F->getName() << "\n\n";
+      else
+        errs() << "  Alias points to an unknown global object.\n";
+    }
+    else
+      errs() << "  Could not resolve aliasee for alias: " << GA.getName() << "\n\n";
+  }
+}
+
+void drvana::DriverAnalyzerPass::andersonAnalysis(llvm::Module &M)
+{
+  // 创建Andersen指针分析对象
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  if (!ptaw.hasPTASetup())
+  {
+    ptaw.setupPTA(M);
+  }
+  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
+
+  // 遍历模块中的全局变量
+  for (auto &global : M.globals())
+  {
+    if (global.isConstant())
+      continue;
+
+    if (!global.hasName())
+      continue;
+
+    errs() << "Global variable: " << global.getName() << "\n";
+
+    // 获取全局变量的 ander 指针信息并进行别名分析
+    NodeID node = ander->getPAG()->getValueNode(&global);
+    errs() << "NodeID: " << node << "\n";
+
+    // 通过 PAG 获取该 NodeID 的更多信息
+    PAGNode *pagNode = ander->getPAG()->getGNode(node);
+    if (pagNode)
+    {
+      ICFGPrinter icfgPrinter;
+      std::string node_type = icfgPrinter.getPAGNodeKindValue(pagNode->getNodeKind());
+      errs() << "PAG Node Type: " << node_type << "\n";
+      errs() << "PAG Node Value: ";
+      if (pagNode->hasValue())
+      {
+        if (const Value *v = pagNode->getValue())
+          errs() << *v << "\n"; // 打印节点关联的LLVM IR值
+      }
+      else
+        errs() << "No associated LLVM value\n";
+    }
+
+    // 获取全局变量的指向集 points-to set
+    const PointsTo &pts = ander->getPts(node);
+
+    // 输出 Points-to 集合大小和节点编号
+    errs() << "Points-to set size: " << pts.count() << "\n";
+    for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
+    {
+      // 打印每个指向节点的信息
+      errs() << "Points-to NodeID: " << *it << "\n";
+      PAGNode *ptsNode = ander->getPAG()->getGNode(*it);
+      if (ptsNode)
+      {
+        ICFGPrinter icfgPrinter;
+        std::string pt_node_type = icfgPrinter.getPAGNodeKindValue(ptsNode->getNodeKind());
+        errs() << "Points-to PAG Node Type: " << pt_node_type << "\n";
+        if (ptsNode->hasValue())
+        {
+          if (const Value *v = ptsNode->getValue())
+            errs() << "Points-to PAG Node Value: " << *v << "\n";
+        }
+        else
+          errs() << "No associated LLVM value\n";
+      }
+
+      // 进一步检查该 Points-to 节点是否与其他全局变量指向同一位置（别名分析）
+      for (auto &otherGlobal : M.globals())
+      {
+        if (&global != &otherGlobal && otherGlobal.hasName())
+        {
+          NodeID otherNode = ander->getPAG()->getValueNode(&otherGlobal);
+          const PointsTo &otherPts = ander->getPts(otherNode);
+
+          // 检查当前指向的节点是否也在其他全局变量的Points-to集合中
+          if (otherPts.test(*it))
+          {
+            errs() << "Alias detected between "
+                   << global.getName() << " and "
+                   << otherGlobal.getName() << "\n";
+          }
+        }
+      }
+      errs() << "\n";
+    }
+  }
+}
 
 /* -------------------------- Fuction identify ---------------------------- */
 

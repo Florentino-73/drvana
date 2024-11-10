@@ -1,0 +1,14 @@
+digraph "Call Graph" {
+	label="Call Graph";
+
+	Node0x558a347a9060 [shape=record,shape=Mrecord,label="{CallGraphNode ID: 3 \{fun: printf\}}"];
+	Node0x558a347a8fa0 [shape=record,shape=circle,label="{CallGraphNode ID: 2 \{fun: main\}|{<s0>1|<s1>2|<s2>3|<s3>4|<s4>5|<s5>6}}"];
+	Node0x558a347a8fa0:s0 -> Node0x558a34781130[color=black];
+	Node0x558a347a8fa0:s1 -> Node0x558a347a9060[color=black];
+	Node0x558a347a8fa0:s2 -> Node0x558a347a9060[color=black];
+	Node0x558a347a8fa0:s3 -> Node0x558a347a8ee0[color=black];
+	Node0x558a347a8fa0:s4 -> Node0x558a347a9060[color=black];
+	Node0x558a347a8fa0:s5 -> Node0x558a347a9060[color=black];
+	Node0x558a347a8ee0 [shape=record,shape=circle,label="{CallGraphNode ID: 1 \{fun: func\}}"];
+	Node0x558a34781130 [shape=record,shape=circle,label="{CallGraphNode ID: 0 \{fun: swap\}}"];
+}

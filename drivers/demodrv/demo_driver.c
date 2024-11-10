@@ -259,7 +259,7 @@ void mmio_func1()
     malloc_reg_wrapper->a = 1;
     malloc_reg_wrapper->b = 2;
 
-    malloc_reg_wrapper->regs.reg_char_ptr1 = 0x001
+    malloc_reg_wrapper->regs.reg_char_ptr1 = 0x001;
     malloc_reg_wrapper->regs_ptr->reg_char_ptr1 = 0x001;
     malloc_reg_wrapper->regs_ptr->reg_char_ptr2 = 0x002;
     malloc_reg_wrapper->regs_ptr->reg_int_ptr1 = 0x003;

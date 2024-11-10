@@ -328,8 +328,8 @@ void drvana::ProgramDependencyGraphPass::connectGlobalTreeWithAddrVars(Tree &glo
         if (alias_node_val == nullptr)
           continue;
         
-        // // 打印 alias_node 的信息
-        // llvm::errs() << "Alias Node Value: " << *alias_node_val << "\n";
+        // 打印 alias_node 的信息
+        llvm::errs() << "Alias Node Value: " << *alias_node_val << "\n";
 
         if (parent_node_addr_vars.find(alias_node_val) != parent_node_addr_vars.end())
           continue;

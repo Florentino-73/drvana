@@ -6,6 +6,8 @@
 #include "ProgramDependencyGraphPass.hh"
 #include "Tree.hh"
 #include "MMIOStateVariable.hh"
+#include "PTAWrapper.hh"
+
 #include <fstream> 
 #include <vector>
 #include <string>
@@ -32,6 +34,10 @@ namespace drvana
       void identifyUtilityFuncs(llvm::Module &M);
 
       void analyzeGlobalAliases(llvm::Module &M);
+      void analyzeFunctionAliases(llvm::Function &F);
+      void analyzePointerAlias(llvm::Value * ptr);
+      void aliasesAnalysis(llvm::Module &M);
+      void andersonAnalysis(llvm::Module &M);
 
     private:
       llvm::Module *_module;

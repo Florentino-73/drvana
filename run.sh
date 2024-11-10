@@ -15,6 +15,8 @@ DRV_DIR="${BASE_DIR}/drivers"
 DRIVER_BC="${DRV_DIR}/demodrv/demo_drv.ko.bc"
 # DRIVER_BC="${DRV_DIR}/dm-zero/dm-zero_drv.ko.bc"
 
+# DRIVER_BC="${BASE_DIR}/test/test.bc"
+
 make -j $(nproc)
 
 # DO NOT add -f option!
