@@ -3,6 +3,8 @@ source_filename = "demo.c"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
+%struct.st = type { i8, i8 }
+
 ; Function Attrs: noinline nounwind uwtable
 define dso_local void @swap(i8** %p, i8** %q) #0 {
 entry:
@@ -17,11 +19,12 @@ entry:
 define dso_local i32 @main() #0 {
 entry:
   %a1 = alloca i8, align 1
-  %b1 = alloca i8, align 1
+  %st = alloca %struct.st, align 1
   %a = alloca i8*, align 8
   %b = alloca i8*, align 8
   store i8* %a1, i8** %a, align 8
-  store i8* %b1, i8** %b, align 8
+  %f2 = getelementptr inbounds %struct.st, %struct.st* %st, i32 0, i32 1
+  store i8* %f2, i8** %b, align 8
   call void @swap(i8** %a, i8** %b)
   ret i32 0
 }

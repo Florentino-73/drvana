@@ -1,5 +1,6 @@
 #ifndef DRIVER_ANALYZER_H_
 #define DRIVER_ANALYZER_H_
+
 #include "LLVMEssentials.hh"
 #include "PDGUtils.hh"
 #include "ProgramGraph.hh"
@@ -24,8 +25,8 @@ namespace drvana
       bool runOnModule(llvm::Module &M) override;
       void getAnalysisUsage(llvm::AnalysisUsage &AU) const override;
       llvm::StringRef getPassName() const override { return "Driver Analyzer"; }
-
       void identifyStateVars(llvm::Module &M);
+      
       void identifyInitConfigFuncs(llvm::Module &M);
       void identifyExitFuncs(llvm::Module &M);
       void identifyVFSFuncs(llvm::Module &M);
@@ -38,6 +39,7 @@ namespace drvana
       void analyzePointerAlias(llvm::Value * ptr);
       void aliasesAnalysis(llvm::Module &M);
       void andersonAnalysis(llvm::Module &M);
+      llvm::AliasResult queryAlias(llvm::Value &v1, llvm::Value &v2);
 
     private:
       llvm::Module *_module;

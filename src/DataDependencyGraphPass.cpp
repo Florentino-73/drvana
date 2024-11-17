@@ -135,12 +135,10 @@ void drvana::DataDependencyGraphPass::addRAWEdges(Instruction &inst)
 
 AliasResult drvana::DataDependencyGraphPass::queryAliasUnderApproximate(Value &v1, Value &v2)
 {
-  // 非指针类型不存在别名关系
   if (!v1.getType()->isPointerTy() || !v2.getType()->isPointerTy())
     return NoAlias;
 
   // check bit cast
-  // BitCast 指令的左值和操作数必定为别名关系
   if (BitCastInst *bci = dyn_cast<BitCastInst>(&v1))
   {
     if (bci->getOperand(0) == &v2)

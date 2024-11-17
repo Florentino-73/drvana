@@ -12,7 +12,8 @@ void drvana::FunctionWrapper::addInst(Instruction &i)
     _load_insts.push_back(li);
   if (DbgDeclareInst *dbi = dyn_cast<DbgDeclareInst>(&i))
     _dbg_declare_insts.push_back(dbi);
-  if (CallInst *ci = dyn_cast<CallInst>(&i)) {
+  if (CallInst *ci = dyn_cast<CallInst>(&i)) 
+  {
     if (!isa<DbgDeclareInst>(&i))
       _call_insts.push_back(ci);
   }

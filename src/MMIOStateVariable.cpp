@@ -2,9 +2,11 @@
 
 using namespace llvm;
 
-void drvana::MMIOStateVariable::print() {
+void drvana::MMIOStateVariable::print() 
+{
   DIType *gv_di_type = dbgutils::getGlobalVarDIType(*gv);
-  if (gv_di_type == nullptr) {
+  if (gv_di_type == nullptr) 
+  {
     llvm::errs() << "Err: null gv di type for " << gv->getName().str() << "\n";
     return;
   }
@@ -14,23 +16,30 @@ void drvana::MMIOStateVariable::print() {
   
   errs() << "(" << gv_type_name << ") (" << gv_name
          << ") access field index: [";
-  for (int i = 0; i < indice_vec.size() - 1; i++) {
+  for (int i = 0; i < indice_vec.size() - 1; i++) 
+  {
     errs() << indice_vec[i] << "-";
   }
   errs() << indice_vec[indice_vec.size() - 1] << "] ";
   errs() << " with mapping length: " << mapping_length << "\n";
 }
 
-bool drvana::MMIOStateVariable::matchIndiceList(GetElementPtrInst *gep) {
+bool drvana::MMIOStateVariable::matchIndiceList(GetElementPtrInst *gep) 
+{
   int ite = 0;
-  for (auto idx = gep->idx_begin(); idx != gep->idx_end(); idx++) {
-    if (auto i = dyn_cast<ConstantInt>(*idx)){
+  for (auto idx = gep->idx_begin(); idx != gep->idx_end(); idx++) 
+  {
+    if (auto i = dyn_cast<ConstantInt>(*idx))
+    {
       unsigned int ind = i->getValue().getZExtValue();
       
-      if (ind != indice_vec[ite]) {
+      if (ind != indice_vec[ite]) 
+      {
         return false;
       }
-    } else {
+    } 
+    else 
+    {
       errs() << "cast fails for gep indice.\n";
     }
 
