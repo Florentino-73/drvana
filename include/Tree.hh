@@ -127,7 +127,7 @@ namespace drvana
       std::unordered_set<llvm::Value *> &getValues() { return _values; }
       bool hasValue() { return !_values.empty(); }
 
-      // alias
+      // alias analysis
       void checkAlias(std::unordered_set<llvm::Value*>& aliases);
 
       void print(llvm::raw_fd_ostream &output_file);
@@ -166,8 +166,7 @@ namespace drvana
 
       /* struct element info for on-demand tree node expansion */
       bool _is_struct_type = false; /* if cur node repesents a struct (no ptr) */
-      int _struct_ele_idx; /* cur node's corresponding ele i
-      dx inside struct */
+      int _struct_ele_idx;   /* cur node's corresponding ele idx inside struct */
 
       /* info on function access */
       std::set<drvana::CallArgTag *> _arg_tags;

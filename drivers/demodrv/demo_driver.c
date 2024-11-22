@@ -398,5 +398,5 @@ module_init(example_init);
 module_exit(example_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_AUTHOR("SEU");
+MODULE_AUTHOR("noname");
 MODULE_DESCRIPTION("An example Linux driver.");

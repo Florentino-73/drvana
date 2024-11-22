@@ -15,13 +15,13 @@ void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M)
   errs() << "\n************** Analyze Global Variables Aliases **************\n";
   errs() << "--------------------------------------------------------------\n";
 
-  // aliasesAnalysis(M);
-  // andersonAnalysis(M);
+  aliasesAnalysis(M);
+  andersonAnalysis(M);
 
-  for (Function &F : M) 
-  {
-    analyzeFunctionAliases(F);
-  }
+  // for (Function &F : M) 
+  // {
+  //   analyzeFunctionAliases(F);
+  // }
   
 }
 
@@ -29,35 +29,86 @@ void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M)
 void drvana::DriverAnalyzerPass::analyzeFunctionAliases(Function &F) 
 {
   // errs() << "Function: " << F.getName() << "\n";
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
 
   for (auto &inst1 : instructions(F)) 
   {
-    if (!inst1.getType()->isPointerTy()) continue;
+    if (!inst1.getType()->isPointerTy()) 
+      continue;
 
     for (auto &inst2 : instructions(F)) 
     {
-      if (&inst1 == &inst2 || !inst2.getType()->isPointerTy()) continue;
+      if (&inst1 == &inst2) 
+      continue;
+      if (!inst2.getType()->isPointerTy())
+      continue;
 
-      AliasResult result = queryAlias(inst1, inst2);
-      if (result != NoAlias) 
+      AliasResult anders_aa_result = ptaw.queryAlias(inst1, inst2);
+      AliasResult aa_result = queryAliasUnderApporximate(inst1, inst2);
+
+      if (anders_aa_result != NoAlias || aa_result != NoAlias) 
       {
         errs() << "Alias detected in function " << F.getName() << ":\n";
         errs() << "  Instruction 1: ";
         inst1.print(errs());
         errs() << "\n  Instruction 2: ";
         inst2.print(errs());
-        errs() << "\n  Alias result: " 
-               << (result == MustAlias ? "MustAlias" : "MayAlias") << "\n";
+        errs() << "\n  Alias result: ";
+
+        if (anders_aa_result == MustAlias || aa_result == MustAlias) 
+          errs() << "MustAlias\n";
+        else 
+          errs() << "MayAlias\n";
       }
     }
   }
 }
 
-// 分析特定的指针别名
-void drvana::DriverAnalyzerPass::analyzePointerAlias(Value *ptr) 
+llvm::AliasResult drvana::DriverAnalyzerPass::queryAliasUnderApporximate(llvm::Value &v1, llvm::Value &v2)
 {
-  if (!ptr) return;
+  if (!v1.getType()->isPointerTy() || !v2.getType()->isPointerTy())
+    return NoAlias;
 
+  // check bit cast
+  if (BitCastInst *bci = dyn_cast<BitCastInst>(&v1))
+  {
+    if (bci->getOperand(0) == &v2)
+      return MustAlias;
+  }
+
+  // handle load instruction  
+  // case 1: v1 and v2 both load inst to same addr
+  // case 2: v1 is load and (one user of addr is store inst && v2 is operand of this user)
+  if (LoadInst* li = dyn_cast<LoadInst>(&v1))
+  {
+    auto load_addr = li->getPointerOperand();
+    for (auto user : load_addr->users())
+    {
+      if (isa<LoadInst>(user))
+      {
+        if (user == &v2)
+          return MustAlias;
+      }
+      
+      if (StoreInst *si = dyn_cast<StoreInst>(user))
+      {
+        if (si->getPointerOperand() == load_addr)
+        {
+          if (si->getValueOperand() == &v2)
+            return MustAlias;
+        }
+      }
+    }
+  }
+
+  // handle gep
+  if (GetElementPtrInst *gep = dyn_cast<GetElementPtrInst>(&v1))
+  {
+    if (gep->getPointerOperand() == &v2 && gep->hasAllZeroIndices())
+      return MustAlias;
+  }
+
+  return NoAlias;
 }
 
 void drvana::DriverAnalyzerPass::aliasesAnalysis(llvm::Module &M)
@@ -83,15 +134,6 @@ void drvana::DriverAnalyzerPass::aliasesAnalysis(llvm::Module &M)
 
 void drvana::DriverAnalyzerPass::andersonAnalysis(llvm::Module &M)
 {
-  // 创建Andersen指针分析对象
-  PTAWrapper &ptaw = PTAWrapper::getInstance();
-  if (!ptaw.hasPTASetup())
-  {
-    ptaw.setupPTA(M);
-  }
-
-  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
-
   // 遍历模块中的全局变量
   for (auto &global : M.globals())
   {
@@ -103,116 +145,75 @@ void drvana::DriverAnalyzerPass::andersonAnalysis(llvm::Module &M)
 
     errs() << "Global variable: " << global.getName() << "\n";
 
-    // 获取全局变量的 ander 指针信息并进行别名分析
-    NodeID node = ander->getPAG()->getValueNode(&global);
-    errs() << "NodeID: " << node << "\n";
-
-    // 通过 PAG 获取该 NodeID 的更多信息
-    PAGNode *pagNode = ander->getPAG()->getGNode(node);
-    if (pagNode)
-    {
-      ICFGPrinter icfgPrinter;
-      std::string node_type = icfgPrinter.getPAGNodeKindValue(pagNode->getNodeKind());
-      errs() << "PAG Node Type: " << node_type << "\n";
-      errs() << "PAG Node Value: ";
-      if (pagNode->hasValue())
-      {
-        if (const Value *v = pagNode->getValue())
-          errs() << *v << "\n"; // 打印节点关联的LLVM IR值
-      }
-      else
-        errs() << "No associated LLVM value\n";
-    }
-
-    // 获取全局变量的指向集 points-to set
-    const PointsTo &pts = ander->getPts(node);
-
-    // 输出 Points-to 集合大小和节点编号
-    errs() << "Points-to set size: " << pts.count() << "\n";
-    for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
-    {
-      // 打印每个指向节点的信息
-      errs() << "Points-to NodeID: " << *it << "\n";
-      PAGNode *ptsNode = ander->getPAG()->getGNode(*it);
-      if (ptsNode)
-      {
-        ICFGPrinter icfgPrinter;
-        std::string pt_node_type = icfgPrinter.getPAGNodeKindValue(ptsNode->getNodeKind());
-        errs() << "Points-to PAG Node Type: " << pt_node_type << "\n";
-        if (ptsNode->hasValue())
-        {
-          if (const Value *v = ptsNode->getValue())
-            errs() << "Points-to PAG Node Value: " << *v << "\n";
-        }
-        else
-          errs() << "No associated LLVM value\n";
-      }
-
-      // 进一步检查该 Points-to 节点是否与其他全局变量指向同一位置（别名分析）
-      for (auto &otherGlobal : M.globals())
-      {
-        if (&global != &otherGlobal && otherGlobal.hasName())
-        {
-          NodeID otherNode = ander->getPAG()->getValueNode(&otherGlobal);
-          const PointsTo &otherPts = ander->getPts(otherNode);
-
-          // 检查当前指向的节点是否也在其他全局变量的Points-to集合中
-          if (otherPts.test(*it))
-          {
-            errs() << "Alias detected between "
-                   << global.getName() << " and "
-                   << otherGlobal.getName() << "\n";
-          }
-        }
-      }
-      errs() << "\n";
-    }
+    // 输出全局变量的Point-to信息
+    svfPointToInfo(&global, M);  
+  
   }
 }
 
-llvm::AliasResult drvana::DriverAnalyzerPass::queryAlias(llvm::Value &v1, llvm::Value &v2)
+void drvana::DriverAnalyzerPass::svfPointToInfo(llvm::Value *V, llvm::Module &M)
 {
-  if (!v1.getType()->isPointerTy() || !v2.getType()->isPointerTy())
-    return NoAlias;
-
-  // check bit cast
-  if (BitCastInst *bci = dyn_cast<BitCastInst>(&v1))
+  // 创建Andersen指针分析对象
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  if (!ptaw.hasPTASetup())
   {
-    if (bci->getOperand(0) == &v2)
-      return MustAlias;
+    ptaw.setupPTA(M);
   }
 
-  // handle load instruction
-  if (LoadInst *li = dyn_cast<LoadInst>(&v1))
+  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
+  
+  // 获取给定llvm::Value的NodeID
+  NodeID node = ander->getPAG()->getValueNode(V);
+  errs() << "NodeID: " << node << "\n";
+  
+  // 获取对应的PAG节点
+  PAGNode *pagNode = ander->getPAG()->getGNode(node);
+  if (pagNode)
   {
-    auto load_addr = li->getPointerOperand();
-    // errs() << "Load address: " << *load_addr << "\n";
-    for (auto user : load_addr->users())
+    ICFGPrinter icfgPrinter;
+    std::string node_type = icfgPrinter.getPAGNodeKindValue(pagNode->getNodeKind());
+    errs() << "PAG Node Type: " << node_type << "\n";
+    errs() << "PAG Node Value: ";
+    
+    if (pagNode->hasValue())
     {
-      // errs() << "User: " << *user << "\n";
-      if (LoadInst *li = dyn_cast<LoadInst>(user))
+      if (const llvm::Value *v = pagNode->getValue())
       {
-        if (li == &v2)
-          return MustAlias;
+        errs() << *v << "\n";  // 打印关联的LLVM IR值
       }
-
-      if (StoreInst *si = dyn_cast<StoreInst>(user))
-      {
-        if (si->getPointerOperand() == load_addr)
-        {
-          if (si->getValueOperand() == &v2)
-            return MustAlias;
-        }
-      }
+    }
+    else
+    {
+      errs() << "No associated LLVM value\n";
     }
   }
 
-  // handle gep
-  if (GetElementPtrInst *gep = dyn_cast<GetElementPtrInst>(&v1))
-  {
-    if (gep->getPointerOperand() == &v2)
-      return MustAlias;
-  }
+  // 获取该Node的Point-to set
+  const PointsTo &pts = ander->getPts(node);
+  errs() << "Points-to set size for Value: " << pts.count() << "\n";
 
-  return NoAlias;
+  // 输出Points-to set中的节点信息
+  for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
+  {
+    errs() << "Points-to NodeID: " << *it << "\n";
+    PAGNode *ptsNode = ander->getPAG()->getGNode(*it);
+    if (ptsNode)
+    {
+      ICFGPrinter icfgPrinter;
+      std::string pt_node_type = icfgPrinter.getPAGNodeKindValue(ptsNode->getNodeKind());
+      errs() << "Points-to PAG Node Type: " << pt_node_type << "\n";
+      if (ptsNode->hasValue())
+      {
+        if (const llvm::Value *v = ptsNode->getValue())
+        {
+          errs() << "Points-to PAG Node Value: " << *v << "\n";
+        }
+      }
+      else
+      {
+        errs() << "No associated LLVM value\n";
+      }
+    }
+    errs() << "\n";
+  }
 }

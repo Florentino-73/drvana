@@ -36,10 +36,10 @@ namespace drvana
 
       void analyzeGlobalAliases(llvm::Module &M);
       void analyzeFunctionAliases(llvm::Function &F);
-      void analyzePointerAlias(llvm::Value * ptr);
       void aliasesAnalysis(llvm::Module &M);
       void andersonAnalysis(llvm::Module &M);
-      llvm::AliasResult queryAlias(llvm::Value &v1, llvm::Value &v2);
+      void svfPointToInfo(llvm::Value *V, llvm::Module &M);
+      llvm::AliasResult queryAliasUnderApporximate(llvm::Value &v1, llvm::Value &v2);
 
     private:
       llvm::Module *_module;
