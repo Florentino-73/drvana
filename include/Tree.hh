@@ -124,11 +124,10 @@ namespace drvana
       }
 
       void addValue(llvm::Value *v) { _values.insert(v); }
-      std::unordered_set<llvm::Value *> &getValues() { return _values; }
       bool hasValue() { return !_values.empty(); }
+      std::unordered_set<llvm::Value *> &getValues() { return _values; }
 
-      // alias analysis
-      void checkAlias(std::unordered_set<llvm::Value*>& aliases);
+      void addAliasEdge(TreeNode *aliasNode);
 
       void print(llvm::raw_fd_ostream &output_file);
       void print();
@@ -150,11 +149,13 @@ namespace drvana
       TreeNode *_parent_node = nullptr;
       int _depth = 0;
       llvm::DILocalVariable *_di_local_var = nullptr;
-      std::vector<TreeNode *> _children; /* preserve ele order in struct def */
+      std::vector<TreeNode *> _children; /* preserve element order in struct def */
       std::unordered_set<llvm::Value *> _addr_vars;
       std::set<AccessTag> _acc_tag_set;
       bool _is_accessed_in_atomic_region = false;
       bool _can_opt_out = false;
+
+      std::vector<TreeNode *> aliasEdges;
       
       // FIXME: outdated
       std::string _alloc_str;

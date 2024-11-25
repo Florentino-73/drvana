@@ -70,6 +70,19 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
   return false;
 }
 
+/**
+ * @brief Identifies and prints information about non-constant global variables in the given LLVM module.
+ *
+ * This function iterates through all global variables in the provided LLVM module and identifies those
+ * that are not constant. For each identified global variable, it prints the following information:
+ * 1. Source-level type name and variable name.
+ * 2. Whether the variable is initialized.
+ * 3. Whether the variable is of struct type.
+ *
+ * Additionally, it inserts the identified global variables into the `_global_vars` set for further analysis.
+ *
+ * @param M The LLVM module to analyze.
+ */
 void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 {
   // print all of the no-constant global vars 
@@ -103,7 +116,7 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 
     /** 
      * 打印全局变量信息：
-     * 1）源级别名称+变量名称
+     * 1）结构体名称+变量名称
      * 2）是否初始化
      * 3）是否是结构体类型
      * 4）在指令中的调用情况
@@ -119,23 +132,211 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
     //   errs() << "\n";
     // }
     // errs() << "--------------------------------------------\n";
-
   }   
-
 }
 
-static void inline printIndent(int times) 
+/** 
+ * Note that in drvana, we build a tree for all non-constant global vars
+ * including those of regular types like int. For gvs of various types, we
+ * choose different tree build strategies accordingly, shown as follows.
+ * 
+ * Note that in llvm, a value is reperented as a ptr of its type.
+ * Therefore, we represent each gv with value-type tree with each node
+ * records its value info as well as its type info. If a tree node
+ * has type info, then it is a type node otherwise it is a value node
+ * (mostly for struct type unwind). For a value node (w/o type info), 
+ * it is a ptr to the type of its child node.
+ * 
+ * All leaf nodes of the final tree shall be type nodes.
+ * Note that expand node funcs also take care of value update propagation.
+ * 
+ * 在 drvana 中，我们为所有非常量全局变量构建树，包括 int 等常规类型的变量。
+ * 对于不同类型的 gv，我们相应地选择不同的树构建策略，如下所示。
+ * 
+ * 在 llvm 中，值被视为其类型的 ptr。因此，我们用值类型树表示每个 gv，每个节点记录其值信息以及类型信息。
+ * 如果树节点具有类型信息，则它是类型节点，否则它是值节点（主要用于结构类型展开）。
+ * 对于值节点（无类型信息），它是其子节点类型的 ptr。
+ 
+ * 最终树的所有叶节点都应为类型节点。
+ * 扩展节点函数还负责值更新传播。
+ */
+int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M) 
 {
-  for (int i = 0; i < times; i++) 
-    errs() << "  ";
+  for (auto gv : _global_vars)   
+  {
+    // 获取全局变量调试信息类型
+    DIType *gv_di_type = dbgutils::getGlobalVarDIType(*gv);
+    if (gv_di_type == nullptr)
+      continue;
+
+    // errs() << "-----------------------------------\n";
+    // errs() << "Building tree for "
+    //        << dbgutils::getSourceLevelTypeName(*gv_di_type) 
+    //        << " " << gv->getName().str() << "\n";
+
+    gv_di_type = dbgutils::stripAttributes(*gv_di_type);
+
+    /* value-type tree starting point */
+    /*
+      以该全局变量为根节点建树，包括三个步骤：
+      1.创建并设置根节点
+      2.将全局变量的值与根节点绑定，更新映射
+      3.将复杂类型的成员展开，递归构造子节点
+     */
+    Tree *gv_dt_tree = new Tree(*gv); /* gv as base value */
+    TreeNode *root_node = new TreeNode(nullptr, 0, nullptr, gv_dt_tree, 
+                                      GraphNodeType::GLOBAL_TYPE);
+    
+    gv_dt_tree->setRootNode(*root_node);
+    addValueToTreeNode(root_node, gv);
+    expandNode(root_node, gv_di_type);
+
+    /* maintain tree info */
+    gv_dt_tree->markTreeAsGlobalVariableTree();
+    _gv_tree_map.insert(std::make_pair(gv, gv_dt_tree));
+
+    // Debug输出：打印每个节点的信息
+    errs() << "-----------------------------------\n";
+    errs() << "Global variable: " << gv->getName().str() << "\n";
+    printNodeInfo(root_node);
+
+    // 比较节点两两之间的point-to set是否有交集
+    comparePointToSets(root_node, M);
+
+  }
+
+  // errs() << "-----------------------------------\n";
+
+  return 0;
 }
 
-// 将一个值变量添加到树节点中
+void drvana::DriverAnalyzerPass::printNodeInfo(TreeNode *node) 
+{
+  if (!node) return;
+
+  std::queue<TreeNode *> node_queue;
+  node_queue.push(node);
+
+  while (!node_queue.empty()) 
+  {
+    TreeNode *node = node_queue.front();
+    node_queue.pop();
+
+    node->dump();
+
+    errs() << "Node at depth " << node->getDepth() << ": ";
+    errs() << "Is root: " << (node->isRootNode() ? "Yes" : "No") << ", ";
+    errs() << "Has " << node->numOfChild() << " children.\n";
+
+    errs() << "Values: ";
+    for (auto val : node->getValues()) 
+    {
+      if (auto inst = dyn_cast<llvm::Instruction>(val)) 
+      {
+        errs() << inst->getOpcodeName() << " ";
+      } 
+      else if (auto gv = dyn_cast<llvm::GlobalVariable>(val)) 
+      {
+        errs() << gv->getName().str() << " ";
+      }
+
+      // debug: print point-to info
+      printPointToInfo(val, *_module);
+    
+    }
+    errs() << "\n";
+
+    if (node->isStruct()) 
+    {
+      errs() << "Node represents a struct type.\n";
+    }
+    errs() << "\n";
+
+    for (auto &child : node->getChildNodes()) 
+    {
+      node_queue.push(child);
+    }
+  }
+}
+
+/**
+ * @brief Compares the point-to sets of all nodes in a tree and adds alias edges if intersections are found.
+ * 
+ * This function traverses a tree starting from the given root node, collects all nodes,
+ * and then compares the point-to sets of each pair of nodes. If an intersection is detected
+ * between the point-to sets of any two nodes, an alias edge is added between those nodes.
+ * 
+ * @param root The root node of the tree to be analyzed.
+ * @param M The LLVM module being analyzed.
+ */
+void drvana::DriverAnalyzerPass::comparePointToSets(TreeNode *root, llvm::Module &M) 
+{
+  if (!root) return;
+
+  std::queue<TreeNode *> node_queue;
+  node_queue.push(root);
+
+  std::vector<TreeNode *> nodes;
+
+  // 收集所有节点
+  while (!node_queue.empty()) 
+  {
+    TreeNode *node = node_queue.front();
+    node_queue.pop();
+    nodes.push_back(node);
+
+    for (auto &child : node->getChildNodes()) 
+    {
+      node_queue.push(child);
+    }
+  }
+
+  for (size_t i = 0; i < nodes.size(); ++i) 
+  {
+    for (size_t j = i + 1; j < nodes.size(); ++j) 
+    {
+      vector<NodeID> pts1 = getPointToSetNodeID(*nodes[i]->getValues().begin(), *_module);
+      vector<NodeID> pts2 = getPointToSetNodeID(*nodes[j]->getValues().begin(), *_module);
+
+      if (pts1.empty() || pts2.empty()) 
+      {
+        continue;
+      }
+
+
+      // 比较两个点集是否有交集
+      if (haveIntersection(pts1, pts2)) 
+      {
+        errs() << "Intersection detected between nodes " << i << " and " << j << "\n";
+        
+        // add alias egde
+        addAliasEdge(nodes[i], nodes[j]);
+      }
+    }
+  }
+
+}
+
+void drvana::DriverAnalyzerPass::addAliasEdge(TreeNode *node1, TreeNode *node2) 
+{
+    node1->addAliasEdge(node2);
+    node2->addAliasEdge(node1);
+}
+
+/**
+ * @brief Adds a value to the specified tree node.
+ *
+ * This function creates a new value-tree reverse map entry for the given value
+ * if it does not already exist in the tree node's value set. It then adds the 
+ * value to the tree node's value set.
+ *
+ * @param tree_node Pointer to the TreeNode to which the value will be added.
+ * @param v Pointer to the llvm::Value to be added to the tree node.
+ */
 void drvana::DriverAnalyzerPass::addValueToTreeNode(drvana::TreeNode *tree_node, llvm::Value *v)
 {
   /* create a new value-tree reverse map entry for new value */
-  // 一个 TreeNode 节点中维护了一个 values_map 存储值-节点的映射
-  // 检查新值是否存在该映射中并更新映射
+  // 为新的值创建一个 value-tree 的反向映射
   if (tree_node->getValues().find(v) == tree_node->getValues().end()) 
   {
     _v_tn_reverse_map.insert(std::make_pair(v, tree_node));
@@ -718,74 +919,6 @@ int drvana::DriverAnalyzerPass::expandNode(TreeNode *value_node, DIType *di_type
   return 0;
 }
 
-/** 
- * Note that in drvana, we build a tree for all non-constant global vars
- * including those of regular types like int. For gvs of various types, we
- * choose different tree build strategies accordingly, shown as follows.
- * 
- * Note that in llvm, a value is reperented as a ptr of its type.
- * Therefore, we represent each gv with value-type tree with each node
- * records its value info as well as its type info. If a tree node
- * has type info, then it is a type node otherwise it is a value node
- * (mostly for struct type unwind). For a value node (w/o type info), 
- * it is a ptr to the type of its child node.
- * 
- * All leaf nodes of the final tree shall be type nodes.
- * 
- * Note that expand node funcs also take care of value update propagation.
- * 
- * 在 drvana 中，我们为所有非常量全局变量构建树，包括 int 等常规类型的变量。
- * 对于不同类型的 gv，我们相应地选择不同的树构建策略，如下所示。
- * 
- * 在 llvm 中，值被视为其类型的 ptr。因此，我们用值类型树表示每个 gv，每个节点记录其值信息以及类型信息。
- * 如果树节点具有类型信息，则它是类型节点，否则它是值节点（主要用于结构类型展开）。
- * 对于值节点（无类型信息），它是其子节点类型的 ptr。
- 
- * 最终树的所有叶节点都应为类型节点。
- 
- * 请注意，扩展节点函数还负责值更新传播。
- */
-int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M) 
-{
-  for (auto gv : _global_vars)   
-  {
-    // 获取全局变量调试信息类型
-    DIType *gv_di_type = dbgutils::getGlobalVarDIType(*gv);
-    if (gv_di_type == nullptr)
-      continue;
-
-    // errs() << "-----------------------------------\n";
-    // errs() << "Building tree for "
-    //        << dbgutils::getSourceLevelTypeName(*gv_di_type) 
-    //        << " " << gv->getName().str() << "\n";
-
-    gv_di_type = dbgutils::stripAttributes(*gv_di_type);
-
-    /* value-type tree starting point */
-    /*
-      以该全局变量为根节点建树，包括三个步骤：
-      1.创建新的树结构及根节点
-      2.将全局变量的值添加到根节点
-      3.将复杂类型的成员展开，形成子结点
-     */
-    Tree *gv_dt_tree = new Tree(*gv); /* gv as base value */
-    TreeNode *root_node = new TreeNode(nullptr, 0, nullptr, gv_dt_tree, 
-                                      GraphNodeType::GLOBAL_TYPE);
-    
-    gv_dt_tree->setRootNode(*root_node);
-    addValueToTreeNode(root_node, gv);
-    expandNode(root_node, gv_di_type);
-
-    /* maintain tree info */
-    gv_dt_tree->markTreeAsGlobalVariableTree();
-    _gv_tree_map.insert(std::make_pair(gv, gv_dt_tree));
-  }
-
-  // errs() << "-----------------------------------\n";
-
-  return 0;
-}
-
 void drvana::DriverAnalyzerPass::printGlobalVarTrees(llvm::Module &M) 
 {
   // 打印到文件中
@@ -816,6 +949,12 @@ void drvana::DriverAnalyzerPass::printGlobalVarTrees(llvm::Module &M)
   {
     _gv_tree_map[gv]->printTypeTree();
   }
+}
+
+static void inline printIndent(int times) 
+{
+  for (int i = 0; i < times; i++) 
+    errs() << "  ";
 }
 
 static RegisterPass<drvana::DriverAnalyzerPass>

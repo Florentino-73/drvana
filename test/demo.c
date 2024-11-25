@@ -26,6 +26,7 @@ void init_device_wrapper()
   dev_wrapper.b = 2;
   dev_wrapper.regs.reg_char_ptr1 = malloc(sizeof(char));
   dev_wrapper.regs.reg_int_ptr1 = malloc(sizeof(int));
+  dev_wrapper.regs.reg_int_ptr2 = malloc(sizeof(int));
 
   if (!dev_wrapper.regs.reg_char_ptr1 || !dev_wrapper.regs.reg_int_ptr1) 
   {
@@ -35,6 +36,7 @@ void init_device_wrapper()
 
   *dev_wrapper.regs.reg_char_ptr1 = 0x01;  
   *dev_wrapper.regs.reg_int_ptr1 = 0x1234;
+  *dev_wrapper.regs.reg_int_ptr2 = 0x5678;
 }
 
 void print_device_values() 
@@ -42,6 +44,7 @@ void print_device_values()
   printf("a = %d, b = %d.\n", dev_wrapper.a, dev_wrapper.b);
   printf("Reg_char_ptr1 = %d\n", *dev_wrapper.regs.reg_char_ptr1);
   printf("Reg_int_ptr1 = %d\n", *dev_wrapper.regs.reg_int_ptr1);
+  printf("Reg_int_ptr2 = %d\n", *dev_wrapper.regs.reg_int_ptr2);
 }
 
 void modify_device_wrapper(int new_a, int new_b) 
@@ -60,6 +63,7 @@ void free_device_resources()
 {
   free(dev_wrapper.regs.reg_char_ptr1);
   free(dev_wrapper.regs.reg_int_ptr1);
+  free(dev_wrapper.regs.reg_int_ptr2);
 }
 
 int main() 
@@ -67,6 +71,8 @@ int main()
   printf("Initializing device: %s\n", DEVICE_NAME);
 
   init_device_wrapper();
+
+  dev_wrapper.regs.reg_int_ptr2 = dev_wrapper.regs.reg_int_ptr1;
 
   print_device_values();
 

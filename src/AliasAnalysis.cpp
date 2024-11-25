@@ -25,7 +25,6 @@ void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M)
   
 }
 
-// 分析函数中的别名
 void drvana::DriverAnalyzerPass::analyzeFunctionAliases(Function &F) 
 {
   // errs() << "Function: " << F.getName() << "\n";
@@ -144,21 +143,16 @@ void drvana::DriverAnalyzerPass::andersonAnalysis(llvm::Module &M)
       continue;
 
     errs() << "Global variable: " << global.getName() << "\n";
-
-    // 输出全局变量的Point-to信息
-    svfPointToInfo(&global, M);  
+    printPointToInfo(&global, M);  
   
   }
 }
 
-void drvana::DriverAnalyzerPass::svfPointToInfo(llvm::Value *V, llvm::Module &M)
+void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &M)
 {
-  // 创建Andersen指针分析对象
   PTAWrapper &ptaw = PTAWrapper::getInstance();
   if (!ptaw.hasPTASetup())
-  {
     ptaw.setupPTA(M);
-  }
 
   AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
   
@@ -179,7 +173,7 @@ void drvana::DriverAnalyzerPass::svfPointToInfo(llvm::Value *V, llvm::Module &M)
     {
       if (const llvm::Value *v = pagNode->getValue())
       {
-        errs() << *v << "\n";  // 打印关联的LLVM IR值
+        errs() << *v << "\n"; 
       }
     }
     else
@@ -190,7 +184,7 @@ void drvana::DriverAnalyzerPass::svfPointToInfo(llvm::Value *V, llvm::Module &M)
 
   // 获取该Node的Point-to set
   const PointsTo &pts = ander->getPts(node);
-  errs() << "Points-to set size for Value: " << pts.count() << "\n";
+  errs() << "Points-to set size: " << pts.count() << "\n";
 
   // 输出Points-to set中的节点信息
   for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
@@ -216,4 +210,62 @@ void drvana::DriverAnalyzerPass::svfPointToInfo(llvm::Value *V, llvm::Module &M)
     }
     errs() << "\n";
   }
+}
+
+const PointsTo& drvana::DriverAnalyzerPass::getPointToSet(llvm::Value *V, llvm::Module &M)
+{
+  // 创建Andersen指针分析对象
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  if (!ptaw.hasPTASetup())
+    ptaw.setupPTA(M);
+
+  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
+  NodeID node = ander->getPAG()->getValueNode(V);
+
+  return ander->getPts(node);
+}
+
+std::vector<NodeID> drvana::DriverAnalyzerPass::getPointToSetNodeID(llvm::Value *V, llvm::Module &M)
+{
+  // 创建Andersen指针分析对象
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  if (!ptaw.hasPTASetup())
+    ptaw.setupPTA(M);
+
+  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
+  NodeID node = ander->getPAG()->getValueNode(V);
+  const PointsTo &pts = ander->getPts(node);
+  
+  std::vector<NodeID> node_ids;
+  for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
+  {
+    node_ids.push_back(*it);
+  }
+  return node_ids;
+}
+
+bool drvana::DriverAnalyzerPass::haveIntersection(const PointsTo &pts1, const PointsTo &pts2)
+{
+  for (auto it1 = pts1.begin(); it1 != pts1.end(); ++it1)
+  {
+    for (auto it2 = pts2.begin(); it2 != pts2.end(); ++it2)
+    {
+      if (*it1 == *it2)
+        return true;
+    }
+  }
+  return false; 
+}
+
+bool drvana::DriverAnalyzerPass::haveIntersection(vector<NodeID> pts1, vector<NodeID> pts2)
+{
+  for (auto it1 = pts1.begin(); it1 != pts1.end(); ++it1)
+  {
+    for (auto it2 = pts2.begin(); it2 != pts2.end(); ++it2)
+    {
+      if (*it1 == *it2)
+        return true;
+    }
+  }
+  return false; 
 }

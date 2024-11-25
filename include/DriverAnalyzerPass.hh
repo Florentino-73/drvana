@@ -38,9 +38,19 @@ namespace drvana
       void analyzeFunctionAliases(llvm::Function &F);
       void aliasesAnalysis(llvm::Module &M);
       void andersonAnalysis(llvm::Module &M);
-      void svfPointToInfo(llvm::Value *V, llvm::Module &M);
-      llvm::AliasResult queryAliasUnderApporximate(llvm::Value &v1, llvm::Value &v2);
 
+      void printPointToInfo(llvm::Value *V, llvm::Module &M);
+      const SVF::PointsTo &getPointToSet(llvm::Value *V, llvm::Module &M);
+      std::vector<SVF::NodeID> getPointToSetNodeID(llvm::Value *V, llvm::Module &M);
+      void comparePointToSets(TreeNode *root, llvm::Module &M);
+
+      void addAliasEdge(TreeNode *node1, TreeNode *node2);
+
+      bool haveIntersection(const SVF::PointsTo &pts1, const SVF::PointsTo &pts2);
+      bool haveIntersection(vector<SVF::NodeID> pts1, vector<SVF::NodeID> pts2);
+
+      llvm::AliasResult queryAliasUnderApporximate(llvm::Value &v1, llvm::Value &v2);
+      
     private:
       llvm::Module *_module;
       ProgramGraph *_PDG;
@@ -49,7 +59,8 @@ namespace drvana
       static unsigned int ProbeSearchDepth;
 
       int buildTreeForGlobalVar(llvm::Module &M);
-     
+      void printNodeInfo(TreeNode *node);
+
       int expandNode(
           TreeNode *node,
           llvm::DIType *di_type = nullptr);
@@ -130,7 +141,7 @@ namespace drvana
       std::map<llvm::GlobalVariable *, Tree *> _gv_tree_map;
       std::set<llvm::GlobalVariable *> _state_vars;
 
-      // value treenode map
+      // value-treenode map
       std::map<llvm::Value *, TreeNode *> _v_tn_reverse_map;
 
       std::set<llvm::Function *> _init_config_funcs;

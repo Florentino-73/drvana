@@ -11,11 +11,12 @@ target triple = "x86_64-unknown-linux-gnu"
 @.str.1 = private unnamed_addr constant [17 x i8] c"a = %d, b = %d.\0A\00", align 1
 @.str.2 = private unnamed_addr constant [20 x i8] c"Reg_char_ptr1 = %d\0A\00", align 1
 @.str.3 = private unnamed_addr constant [19 x i8] c"Reg_int_ptr1 = %d\0A\00", align 1
-@.str.4 = private unnamed_addr constant [25 x i8] c"Initializing device: %s\0A\00", align 1
-@.str.5 = private unnamed_addr constant [12 x i8] c"demo_driver\00", align 1
-@.str.6 = private unnamed_addr constant [31 x i8] c"\0AAfter modifying dev_wrapper:\0A\00", align 1
-@.str.7 = private unnamed_addr constant [29 x i8] c"\0AAfter modifying registers:\0A\00", align 1
-@.str.8 = private unnamed_addr constant [23 x i8] c"Device uninitialized.\0A\00", align 1
+@.str.4 = private unnamed_addr constant [19 x i8] c"Reg_int_ptr2 = %d\0A\00", align 1
+@.str.5 = private unnamed_addr constant [25 x i8] c"Initializing device: %s\0A\00", align 1
+@.str.6 = private unnamed_addr constant [12 x i8] c"demo_driver\00", align 1
+@.str.7 = private unnamed_addr constant [31 x i8] c"\0AAfter modifying dev_wrapper:\0A\00", align 1
+@.str.8 = private unnamed_addr constant [29 x i8] c"\0AAfter modifying registers:\0A\00", align 1
+@.str.9 = private unnamed_addr constant [23 x i8] c"Device uninitialized.\0A\00", align 1
 
 ; Function Attrs: noinline nounwind uwtable
 define dso_local void @init_device_wrapper() #0 !dbg !28 {
@@ -27,26 +28,31 @@ entry:
   %call1 = call noalias i8* @malloc(i64 4) #5, !dbg !35
   %0 = bitcast i8* %call1 to i32*, !dbg !35
   store i32* %0, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !36
-  %1 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !37
-  %tobool = icmp ne i8* %1, null, !dbg !39
-  br i1 %tobool, label %lor.lhs.false, label %if.then, !dbg !40
+  %call2 = call noalias i8* @malloc(i64 4) #5, !dbg !37
+  %1 = bitcast i8* %call2 to i32*, !dbg !37
+  store i32* %1, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 3), align 8, !dbg !38
+  %2 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !39
+  %tobool = icmp ne i8* %2, null, !dbg !41
+  br i1 %tobool, label %lor.lhs.false, label %if.then, !dbg !42
 
 lor.lhs.false:                                    ; preds = %entry
-  %2 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !41
-  %tobool2 = icmp ne i32* %2, null, !dbg !42
-  br i1 %tobool2, label %if.end, label %if.then, !dbg !43
+  %3 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !43
+  %tobool3 = icmp ne i32* %3, null, !dbg !44
+  br i1 %tobool3, label %if.end, label %if.then, !dbg !45
 
 if.then:                                          ; preds = %lor.lhs.false, %entry
-  %call3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([27 x i8], [27 x i8]* @.str, i64 0, i64 0)), !dbg !44
-  call void @exit(i32 -1) #6, !dbg !46
-  unreachable, !dbg !46
+  %call4 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([27 x i8], [27 x i8]* @.str, i64 0, i64 0)), !dbg !46
+  call void @exit(i32 -1) #6, !dbg !48
+  unreachable, !dbg !48
 
 if.end:                                           ; preds = %lor.lhs.false
-  %3 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !47
-  store i8 1, i8* %3, align 1, !dbg !48
-  %4 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !49
-  store i32 4660, i32* %4, align 4, !dbg !50
-  ret void, !dbg !51
+  %4 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !49
+  store i8 1, i8* %4, align 1, !dbg !50
+  %5 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !51
+  store i32 4660, i32* %5, align 4, !dbg !52
+  %6 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 3), align 8, !dbg !53
+  store i32 22136, i32* %6, align 4, !dbg !54
+  ret void, !dbg !55
 }
 
 ; Function Attrs: nounwind
@@ -58,75 +64,83 @@ declare dso_local i32 @printf(i8*, ...) #2
 declare dso_local void @exit(i32) #3
 
 ; Function Attrs: noinline nounwind uwtable
-define dso_local void @print_device_values() #0 !dbg !52 {
+define dso_local void @print_device_values() #0 !dbg !56 {
 entry:
-  %0 = load i32, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 0), align 8, !dbg !53
-  %1 = load i32, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 1), align 4, !dbg !54
-  %call = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([17 x i8], [17 x i8]* @.str.1, i64 0, i64 0), i32 %0, i32 %1), !dbg !55
-  %2 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !56
-  %3 = load i8, i8* %2, align 1, !dbg !57
-  %conv = sext i8 %3 to i32, !dbg !57
-  %call1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([20 x i8], [20 x i8]* @.str.2, i64 0, i64 0), i32 %conv), !dbg !58
-  %4 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !59
-  %5 = load i32, i32* %4, align 4, !dbg !60
-  %call2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([19 x i8], [19 x i8]* @.str.3, i64 0, i64 0), i32 %5), !dbg !61
-  ret void, !dbg !62
+  %0 = load i32, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 0), align 8, !dbg !57
+  %1 = load i32, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 1), align 4, !dbg !58
+  %call = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([17 x i8], [17 x i8]* @.str.1, i64 0, i64 0), i32 %0, i32 %1), !dbg !59
+  %2 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !60
+  %3 = load i8, i8* %2, align 1, !dbg !61
+  %conv = sext i8 %3 to i32, !dbg !61
+  %call1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([20 x i8], [20 x i8]* @.str.2, i64 0, i64 0), i32 %conv), !dbg !62
+  %4 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !63
+  %5 = load i32, i32* %4, align 4, !dbg !64
+  %call2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([19 x i8], [19 x i8]* @.str.3, i64 0, i64 0), i32 %5), !dbg !65
+  %6 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 3), align 8, !dbg !66
+  %7 = load i32, i32* %6, align 4, !dbg !67
+  %call3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([19 x i8], [19 x i8]* @.str.4, i64 0, i64 0), i32 %7), !dbg !68
+  ret void, !dbg !69
 }
 
 ; Function Attrs: noinline nounwind uwtable
-define dso_local void @modify_device_wrapper(i32 %new_a, i32 %new_b) #0 !dbg !63 {
+define dso_local void @modify_device_wrapper(i32 %new_a, i32 %new_b) #0 !dbg !70 {
 entry:
-  call void @llvm.dbg.value(metadata i32 %new_a, metadata !66, metadata !DIExpression()), !dbg !67
-  call void @llvm.dbg.value(metadata i32 %new_b, metadata !68, metadata !DIExpression()), !dbg !67
-  store i32 %new_a, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 0), align 8, !dbg !69
-  store i32 %new_b, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 1), align 4, !dbg !70
-  ret void, !dbg !71
+  call void @llvm.dbg.value(metadata i32 %new_a, metadata !73, metadata !DIExpression()), !dbg !74
+  call void @llvm.dbg.value(metadata i32 %new_b, metadata !75, metadata !DIExpression()), !dbg !74
+  store i32 %new_a, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 0), align 8, !dbg !76
+  store i32 %new_b, i32* getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 1), align 4, !dbg !77
+  ret void, !dbg !78
 }
 
 ; Function Attrs: nounwind readnone speculatable willreturn
 declare void @llvm.dbg.declare(metadata, metadata, metadata) #4
 
 ; Function Attrs: noinline nounwind uwtable
-define dso_local void @modify_device_registers(i8 signext %new_char_value, i32 %new_int_value) #0 !dbg !72 {
+define dso_local void @modify_device_registers(i8 signext %new_char_value, i32 %new_int_value) #0 !dbg !79 {
 entry:
-  call void @llvm.dbg.value(metadata i8 %new_char_value, metadata !75, metadata !DIExpression()), !dbg !76
-  call void @llvm.dbg.value(metadata i32 %new_int_value, metadata !77, metadata !DIExpression()), !dbg !76
-  %0 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !78
-  store i8 %new_char_value, i8* %0, align 1, !dbg !79
-  %1 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !80
-  store i32 %new_int_value, i32* %1, align 4, !dbg !81
-  ret void, !dbg !82
+  call void @llvm.dbg.value(metadata i8 %new_char_value, metadata !82, metadata !DIExpression()), !dbg !83
+  call void @llvm.dbg.value(metadata i32 %new_int_value, metadata !84, metadata !DIExpression()), !dbg !83
+  %0 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !85
+  store i8 %new_char_value, i8* %0, align 1, !dbg !86
+  %1 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !87
+  store i32 %new_int_value, i32* %1, align 4, !dbg !88
+  ret void, !dbg !89
 }
 
 ; Function Attrs: noinline nounwind uwtable
-define dso_local void @free_device_resources() #0 !dbg !83 {
+define dso_local void @free_device_resources() #0 !dbg !90 {
 entry:
-  %0 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !84
-  call void @free(i8* %0) #5, !dbg !85
-  %1 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !86
-  %2 = bitcast i32* %1 to i8*, !dbg !87
-  call void @free(i8* %2) #5, !dbg !88
-  ret void, !dbg !89
+  %0 = load i8*, i8** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 0), align 8, !dbg !91
+  call void @free(i8* %0) #5, !dbg !92
+  %1 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !93
+  %2 = bitcast i32* %1 to i8*, !dbg !94
+  call void @free(i8* %2) #5, !dbg !95
+  %3 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 3), align 8, !dbg !96
+  %4 = bitcast i32* %3 to i8*, !dbg !97
+  call void @free(i8* %4) #5, !dbg !98
+  ret void, !dbg !99
 }
 
 ; Function Attrs: nounwind
 declare dso_local void @free(i8*) #1
 
 ; Function Attrs: noinline nounwind uwtable
-define dso_local i32 @main() #0 !dbg !90 {
+define dso_local i32 @main() #0 !dbg !100 {
 entry:
-  %call = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([25 x i8], [25 x i8]* @.str.4, i64 0, i64 0), i8* getelementptr inbounds ([12 x i8], [12 x i8]* @.str.5, i64 0, i64 0)), !dbg !93
-  call void @init_device_wrapper(), !dbg !94
-  call void @print_device_values(), !dbg !95
-  call void @modify_device_wrapper(i32 10, i32 20), !dbg !96
-  %call1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([31 x i8], [31 x i8]* @.str.6, i64 0, i64 0)), !dbg !97
-  call void @print_device_values(), !dbg !98
-  call void @modify_device_registers(i8 signext 5, i32 22136), !dbg !99
-  %call2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([29 x i8], [29 x i8]* @.str.7, i64 0, i64 0)), !dbg !100
-  call void @print_device_values(), !dbg !101
-  call void @free_device_resources(), !dbg !102
-  %call3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([23 x i8], [23 x i8]* @.str.8, i64 0, i64 0)), !dbg !103
-  ret i32 0, !dbg !104
+  %call = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([25 x i8], [25 x i8]* @.str.5, i64 0, i64 0), i8* getelementptr inbounds ([12 x i8], [12 x i8]* @.str.6, i64 0, i64 0)), !dbg !103
+  call void @init_device_wrapper(), !dbg !104
+  %0 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 2), align 8, !dbg !105
+  store i32* %0, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 3), align 8, !dbg !106
+  call void @print_device_values(), !dbg !107
+  call void @modify_device_wrapper(i32 10, i32 20), !dbg !108
+  %call1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([31 x i8], [31 x i8]* @.str.7, i64 0, i64 0)), !dbg !109
+  call void @print_device_values(), !dbg !110
+  call void @modify_device_registers(i8 signext 5, i32 22136), !dbg !111
+  %call2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([29 x i8], [29 x i8]* @.str.8, i64 0, i64 0)), !dbg !112
+  call void @print_device_values(), !dbg !113
+  call void @free_device_resources(), !dbg !114
+  %call3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([23 x i8], [23 x i8]* @.str.9, i64 0, i64 0)), !dbg !115
+  ret i32 0, !dbg !116
 }
 
 ; Function Attrs: nounwind readnone speculatable willreturn
@@ -181,71 +195,83 @@ attributes #6 = { noreturn nounwind }
 !34 = !DILocation(line: 27, column: 34, scope: !28)
 !35 = !DILocation(line: 28, column: 35, scope: !28)
 !36 = !DILocation(line: 28, column: 33, scope: !28)
-!37 = !DILocation(line: 30, column: 25, scope: !38)
-!38 = distinct !DILexicalBlock(scope: !28, file: !3, line: 30, column: 7)
-!39 = !DILocation(line: 30, column: 8, scope: !38)
-!40 = !DILocation(line: 30, column: 39, scope: !38)
-!41 = !DILocation(line: 30, column: 60, scope: !38)
-!42 = !DILocation(line: 30, column: 43, scope: !38)
-!43 = !DILocation(line: 30, column: 7, scope: !28)
-!44 = !DILocation(line: 32, column: 5, scope: !45)
-!45 = distinct !DILexicalBlock(scope: !38, file: !3, line: 31, column: 3)
-!46 = !DILocation(line: 33, column: 5, scope: !45)
-!47 = !DILocation(line: 36, column: 21, scope: !28)
-!48 = !DILocation(line: 36, column: 35, scope: !28)
+!37 = !DILocation(line: 29, column: 35, scope: !28)
+!38 = !DILocation(line: 29, column: 33, scope: !28)
+!39 = !DILocation(line: 31, column: 25, scope: !40)
+!40 = distinct !DILexicalBlock(scope: !28, file: !3, line: 31, column: 7)
+!41 = !DILocation(line: 31, column: 8, scope: !40)
+!42 = !DILocation(line: 31, column: 39, scope: !40)
+!43 = !DILocation(line: 31, column: 60, scope: !40)
+!44 = !DILocation(line: 31, column: 43, scope: !40)
+!45 = !DILocation(line: 31, column: 7, scope: !28)
+!46 = !DILocation(line: 33, column: 5, scope: !47)
+!47 = distinct !DILexicalBlock(scope: !40, file: !3, line: 32, column: 3)
+!48 = !DILocation(line: 34, column: 5, scope: !47)
 !49 = !DILocation(line: 37, column: 21, scope: !28)
-!50 = !DILocation(line: 37, column: 34, scope: !28)
-!51 = !DILocation(line: 38, column: 1, scope: !28)
-!52 = distinct !DISubprogram(name: "print_device_values", scope: !3, file: !3, line: 40, type: !29, scopeLine: 41, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
-!53 = !DILocation(line: 42, column: 43, scope: !52)
-!54 = !DILocation(line: 42, column: 58, scope: !52)
-!55 = !DILocation(line: 42, column: 3, scope: !52)
-!56 = !DILocation(line: 43, column: 52, scope: !52)
-!57 = !DILocation(line: 43, column: 34, scope: !52)
-!58 = !DILocation(line: 43, column: 3, scope: !52)
-!59 = !DILocation(line: 44, column: 51, scope: !52)
-!60 = !DILocation(line: 44, column: 33, scope: !52)
-!61 = !DILocation(line: 44, column: 3, scope: !52)
-!62 = !DILocation(line: 45, column: 1, scope: !52)
-!63 = distinct !DISubprogram(name: "modify_device_wrapper", scope: !3, file: !3, line: 47, type: !64, scopeLine: 48, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
-!64 = !DISubroutineType(types: !65)
-!65 = !{null, !9, !9}
-!66 = !DILocalVariable(name: "new_a", arg: 1, scope: !63, file: !3, line: 47, type: !9)
-!67 = !DILocation(line: 0, scope: !63)
-!68 = !DILocalVariable(name: "new_b", arg: 2, scope: !63, file: !3, line: 47, type: !9)
-!69 = !DILocation(line: 49, column: 17, scope: !63)
-!70 = !DILocation(line: 50, column: 17, scope: !63)
-!71 = !DILocation(line: 51, column: 1, scope: !63)
-!72 = distinct !DISubprogram(name: "modify_device_registers", scope: !3, file: !3, line: 53, type: !73, scopeLine: 54, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
-!73 = !DISubroutineType(types: !74)
-!74 = !{null, !16, !9}
-!75 = !DILocalVariable(name: "new_char_value", arg: 1, scope: !72, file: !3, line: 53, type: !16)
-!76 = !DILocation(line: 0, scope: !72)
-!77 = !DILocalVariable(name: "new_int_value", arg: 2, scope: !72, file: !3, line: 53, type: !9)
-!78 = !DILocation(line: 55, column: 21, scope: !72)
-!79 = !DILocation(line: 55, column: 35, scope: !72)
-!80 = !DILocation(line: 56, column: 21, scope: !72)
-!81 = !DILocation(line: 56, column: 34, scope: !72)
-!82 = !DILocation(line: 57, column: 1, scope: !72)
-!83 = distinct !DISubprogram(name: "free_device_resources", scope: !3, file: !3, line: 59, type: !29, scopeLine: 60, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
-!84 = !DILocation(line: 61, column: 25, scope: !83)
-!85 = !DILocation(line: 61, column: 3, scope: !83)
-!86 = !DILocation(line: 62, column: 25, scope: !83)
-!87 = !DILocation(line: 62, column: 8, scope: !83)
-!88 = !DILocation(line: 62, column: 3, scope: !83)
-!89 = !DILocation(line: 63, column: 1, scope: !83)
-!90 = distinct !DISubprogram(name: "main", scope: !3, file: !3, line: 65, type: !91, scopeLine: 66, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
-!91 = !DISubroutineType(types: !92)
-!92 = !{!9}
-!93 = !DILocation(line: 67, column: 3, scope: !90)
-!94 = !DILocation(line: 69, column: 3, scope: !90)
-!95 = !DILocation(line: 71, column: 3, scope: !90)
-!96 = !DILocation(line: 73, column: 3, scope: !90)
-!97 = !DILocation(line: 74, column: 3, scope: !90)
-!98 = !DILocation(line: 75, column: 3, scope: !90)
-!99 = !DILocation(line: 77, column: 3, scope: !90)
-!100 = !DILocation(line: 78, column: 3, scope: !90)
-!101 = !DILocation(line: 79, column: 3, scope: !90)
-!102 = !DILocation(line: 81, column: 3, scope: !90)
-!103 = !DILocation(line: 83, column: 3, scope: !90)
-!104 = !DILocation(line: 85, column: 3, scope: !90)
+!50 = !DILocation(line: 37, column: 35, scope: !28)
+!51 = !DILocation(line: 38, column: 21, scope: !28)
+!52 = !DILocation(line: 38, column: 34, scope: !28)
+!53 = !DILocation(line: 39, column: 21, scope: !28)
+!54 = !DILocation(line: 39, column: 34, scope: !28)
+!55 = !DILocation(line: 40, column: 1, scope: !28)
+!56 = distinct !DISubprogram(name: "print_device_values", scope: !3, file: !3, line: 42, type: !29, scopeLine: 43, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
+!57 = !DILocation(line: 44, column: 43, scope: !56)
+!58 = !DILocation(line: 44, column: 58, scope: !56)
+!59 = !DILocation(line: 44, column: 3, scope: !56)
+!60 = !DILocation(line: 45, column: 52, scope: !56)
+!61 = !DILocation(line: 45, column: 34, scope: !56)
+!62 = !DILocation(line: 45, column: 3, scope: !56)
+!63 = !DILocation(line: 46, column: 51, scope: !56)
+!64 = !DILocation(line: 46, column: 33, scope: !56)
+!65 = !DILocation(line: 46, column: 3, scope: !56)
+!66 = !DILocation(line: 47, column: 51, scope: !56)
+!67 = !DILocation(line: 47, column: 33, scope: !56)
+!68 = !DILocation(line: 47, column: 3, scope: !56)
+!69 = !DILocation(line: 48, column: 1, scope: !56)
+!70 = distinct !DISubprogram(name: "modify_device_wrapper", scope: !3, file: !3, line: 50, type: !71, scopeLine: 51, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
+!71 = !DISubroutineType(types: !72)
+!72 = !{null, !9, !9}
+!73 = !DILocalVariable(name: "new_a", arg: 1, scope: !70, file: !3, line: 50, type: !9)
+!74 = !DILocation(line: 0, scope: !70)
+!75 = !DILocalVariable(name: "new_b", arg: 2, scope: !70, file: !3, line: 50, type: !9)
+!76 = !DILocation(line: 52, column: 17, scope: !70)
+!77 = !DILocation(line: 53, column: 17, scope: !70)
+!78 = !DILocation(line: 54, column: 1, scope: !70)
+!79 = distinct !DISubprogram(name: "modify_device_registers", scope: !3, file: !3, line: 56, type: !80, scopeLine: 57, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
+!80 = !DISubroutineType(types: !81)
+!81 = !{null, !16, !9}
+!82 = !DILocalVariable(name: "new_char_value", arg: 1, scope: !79, file: !3, line: 56, type: !16)
+!83 = !DILocation(line: 0, scope: !79)
+!84 = !DILocalVariable(name: "new_int_value", arg: 2, scope: !79, file: !3, line: 56, type: !9)
+!85 = !DILocation(line: 58, column: 21, scope: !79)
+!86 = !DILocation(line: 58, column: 35, scope: !79)
+!87 = !DILocation(line: 59, column: 21, scope: !79)
+!88 = !DILocation(line: 59, column: 34, scope: !79)
+!89 = !DILocation(line: 60, column: 1, scope: !79)
+!90 = distinct !DISubprogram(name: "free_device_resources", scope: !3, file: !3, line: 62, type: !29, scopeLine: 63, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
+!91 = !DILocation(line: 64, column: 25, scope: !90)
+!92 = !DILocation(line: 64, column: 3, scope: !90)
+!93 = !DILocation(line: 65, column: 25, scope: !90)
+!94 = !DILocation(line: 65, column: 8, scope: !90)
+!95 = !DILocation(line: 65, column: 3, scope: !90)
+!96 = !DILocation(line: 66, column: 25, scope: !90)
+!97 = !DILocation(line: 66, column: 8, scope: !90)
+!98 = !DILocation(line: 66, column: 3, scope: !90)
+!99 = !DILocation(line: 67, column: 1, scope: !90)
+!100 = distinct !DISubprogram(name: "main", scope: !3, file: !3, line: 69, type: !101, scopeLine: 70, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !4)
+!101 = !DISubroutineType(types: !102)
+!102 = !{!9}
+!103 = !DILocation(line: 71, column: 3, scope: !100)
+!104 = !DILocation(line: 73, column: 3, scope: !100)
+!105 = !DILocation(line: 75, column: 52, scope: !100)
+!106 = !DILocation(line: 75, column: 33, scope: !100)
+!107 = !DILocation(line: 77, column: 3, scope: !100)
+!108 = !DILocation(line: 79, column: 3, scope: !100)
+!109 = !DILocation(line: 80, column: 3, scope: !100)
+!110 = !DILocation(line: 81, column: 3, scope: !100)
+!111 = !DILocation(line: 83, column: 3, scope: !100)
+!112 = !DILocation(line: 84, column: 3, scope: !100)
+!113 = !DILocation(line: 85, column: 3, scope: !100)
+!114 = !DILocation(line: 87, column: 3, scope: !100)
+!115 = !DILocation(line: 89, column: 3, scope: !100)
+!116 = !DILocation(line: 91, column: 3, scope: !100)

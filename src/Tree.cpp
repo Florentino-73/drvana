@@ -77,7 +77,6 @@ int drvana::TreeNode::expandNode()
   return 0;
 }
 
-// 从父节点计算地址变量
 void drvana::TreeNode::computeDerivedAddrVarsFromParent()
 {
   if (!_parent_node)
@@ -267,31 +266,6 @@ static void inline printIndent(int times)
   }
 }
 
-void drvana::TreeNode::checkAlias(std::unordered_set<llvm::Value *> &aliases)
-{
-  // 如果当前节点的地址变量集合不为空，进行比较
-  if (!_addr_vars.empty()) 
-  {
-    for (auto addr_var : _addr_vars) 
-    {
-      // 遍历当前节点的所有地址变量，检测与已知别名的关系
-      if (aliases.find(addr_var) != aliases.end()) 
-      {
-          errs() << "Alias detected between: " << addr_var << "\n";
-      }
-      // 添加当前节点的地址变量到别名集合
-      aliases.insert(addr_var);
-    }
-  }
-  
-  // 递归检查子节点
-  for (auto child : _children) 
-  {
-    child->checkAlias(aliases);
-  }
-}
-
-// 打印一个全局变量树的结构
 void drvana::Tree::print(llvm::raw_fd_ostream &output_file)
 {
   // 获取根节点的调试信息类型，进一步得到类型名称和变量名称
@@ -310,6 +284,11 @@ void drvana::Tree::print(llvm::raw_fd_ostream &output_file)
   output_file << "\n\n";
 }
 
+void drvana::TreeNode::addAliasEdge(TreeNode *aliasNode)
+{
+  aliasEdges.push_back(aliasNode);
+}
+
 // 递归打印树节点的信息
 void drvana::TreeNode::print(llvm::raw_fd_ostream &output_file) 
 {
@@ -323,7 +302,6 @@ void drvana::TreeNode::print(llvm::raw_fd_ostream &output_file)
       errs() << "Err: cannot derive node type info.\n";
       return;
     }
-
     dt = _children[0]->getDIType();
     extra_star = true;
   } 
@@ -383,7 +361,6 @@ void drvana::TreeNode::print()
       errs() << "Err: cannot derive node type info.\n";
       return;
     }
-
     dt = _children[0]->getDIType();
     extra_star = true;
   } 
