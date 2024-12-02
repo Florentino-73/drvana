@@ -34,12 +34,12 @@ const PointsTo& drvana::DriverAnalyzerPass::getPointToSet(llvm::Value *V, llvm::
 }
 ```
 
-### `comparePointToSets`
+### `handleTreeNodeAliases`
 
 比较树中所有节点的 `point-to sets`，如果发现交集则添加别名边。
 
 ```cpp
-void drvana::DriverAnalyzerPass::comparePointToSets(TreeNode *root, llvm::Module &M) 
+void drvana::DriverAnalyzerPass::handleTreeNodeAliases(TreeNode *root, llvm::Module &M) 
 {
     if (!root) return;
 

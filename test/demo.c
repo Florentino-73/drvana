@@ -74,7 +74,7 @@ int main()
   print_device_values();  
   
   int temp_value = 0x9999;
-  *dev_wrapper.regs.reg_int_ptr2 = temp_value;  
+  dev_wrapper.regs.reg_int_ptr2 = &temp_value;  
 
   modify_device_wrapper(10, 20); 
   printf("\nAfter modifying dev_wrapper:\n");

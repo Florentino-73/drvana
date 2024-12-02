@@ -147,18 +147,16 @@ entry:
   call void @print_device_values(), !dbg !111
   call void @llvm.dbg.declare(metadata i32* %temp_value, metadata !112, metadata !DIExpression()), !dbg !113
   store i32 39321, i32* %temp_value, align 4, !dbg !113
-  %0 = load i32, i32* %temp_value, align 4, !dbg !114
-  %1 = load i32*, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 3), align 8, !dbg !115
-  store i32 %0, i32* %1, align 4, !dbg !116
-  call void @modify_device_wrapper(i32 10, i32 20), !dbg !117
-  %call1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([31 x i8], [31 x i8]* @.str.7, i64 0, i64 0)), !dbg !118
-  call void @print_device_values(), !dbg !119
-  call void @modify_device_registers(i8 signext 5, i32 22136), !dbg !120
-  %call2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([29 x i8], [29 x i8]* @.str.8, i64 0, i64 0)), !dbg !121
-  call void @print_device_values(), !dbg !122
-  call void @free_device_resources(), !dbg !123
-  %call3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([23 x i8], [23 x i8]* @.str.9, i64 0, i64 0)), !dbg !124
-  ret i32 0, !dbg !125
+  store i32* %temp_value, i32** getelementptr inbounds (%struct.device_wrapper, %struct.device_wrapper* @dev_wrapper, i32 0, i32 2, i32 3), align 8, !dbg !114
+  call void @modify_device_wrapper(i32 10, i32 20), !dbg !115
+  %call1 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([31 x i8], [31 x i8]* @.str.7, i64 0, i64 0)), !dbg !116
+  call void @print_device_values(), !dbg !117
+  call void @modify_device_registers(i8 signext 5, i32 22136), !dbg !118
+  %call2 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([29 x i8], [29 x i8]* @.str.8, i64 0, i64 0)), !dbg !119
+  call void @print_device_values(), !dbg !120
+  call void @free_device_resources(), !dbg !121
+  %call3 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([23 x i8], [23 x i8]* @.str.9, i64 0, i64 0)), !dbg !122
+  ret i32 0, !dbg !123
 }
 
 attributes #0 = { noinline nounwind optnone uwtable "correctly-rounded-divide-sqrt-fp-math"="false" "disable-tail-calls"="false" "frame-pointer"="all" "less-precise-fpmad"="false" "min-legal-vector-width"="0" "no-infs-fp-math"="false" "no-jump-tables"="false" "no-nans-fp-math"="false" "no-signed-zeros-fp-math"="false" "no-trapping-math"="false" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "unsafe-fp-math"="false" "use-soft-float"="false" }
@@ -287,15 +285,13 @@ attributes #6 = { noreturn nounwind }
 !111 = !DILocation(line: 74, column: 3, scope: !106)
 !112 = !DILocalVariable(name: "temp_value", scope: !106, file: !3, line: 76, type: !9)
 !113 = !DILocation(line: 76, column: 7, scope: !106)
-!114 = !DILocation(line: 77, column: 36, scope: !106)
-!115 = !DILocation(line: 77, column: 21, scope: !106)
-!116 = !DILocation(line: 77, column: 34, scope: !106)
-!117 = !DILocation(line: 79, column: 3, scope: !106)
-!118 = !DILocation(line: 80, column: 3, scope: !106)
-!119 = !DILocation(line: 81, column: 3, scope: !106)
-!120 = !DILocation(line: 83, column: 3, scope: !106)
-!121 = !DILocation(line: 84, column: 3, scope: !106)
-!122 = !DILocation(line: 85, column: 3, scope: !106)
-!123 = !DILocation(line: 87, column: 3, scope: !106)
-!124 = !DILocation(line: 89, column: 3, scope: !106)
-!125 = !DILocation(line: 91, column: 3, scope: !106)
+!114 = !DILocation(line: 77, column: 33, scope: !106)
+!115 = !DILocation(line: 79, column: 3, scope: !106)
+!116 = !DILocation(line: 80, column: 3, scope: !106)
+!117 = !DILocation(line: 81, column: 3, scope: !106)
+!118 = !DILocation(line: 83, column: 3, scope: !106)
+!119 = !DILocation(line: 84, column: 3, scope: !106)
+!120 = !DILocation(line: 85, column: 3, scope: !106)
+!121 = !DILocation(line: 87, column: 3, scope: !106)
+!122 = !DILocation(line: 89, column: 3, scope: !106)
+!123 = !DILocation(line: 91, column: 3, scope: !106)

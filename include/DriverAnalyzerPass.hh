@@ -37,13 +37,17 @@ namespace drvana
       void analyzeGlobalAliases(llvm::Module &M);
       void analyzeFunctionAliases(llvm::Function &F);
       void aliasesAnalysis(llvm::Module &M);
-      void andersonAnalysis(llvm::Module &M);
 
+      void printTreeInfo(TreeNode *node);
       void printPointToInfo(llvm::Value *V, llvm::Module &M);
       void printPAGNodeInfo(SVF::NodeID node, SVF::AndersenWaveDiff *ander);
+
       const SVF::PointsTo &getPointToSet(llvm::Value *V, llvm::Module &M);
       std::vector<SVF::NodeID> getPointToSetNodeID(llvm::Value *V, llvm::Module &M);
-      void comparePointToSets(TreeNode *root, llvm::Module &M);
+
+      void setPointToSetforTree(TreeNode *root, llvm::Module &M);
+      void handleTreeNodeAliases(TreeNode *root, llvm::Module &M);
+      void handleLocalVarAliases(TreeNode *root, llvm::Module &M);
 
       bool haveIntersection(const SVF::PointsTo &pts1, const SVF::PointsTo &pts2);
       bool haveIntersection(vector<SVF::NodeID> pts1, vector<SVF::NodeID> pts2);
@@ -58,7 +62,6 @@ namespace drvana
       static unsigned int ProbeSearchDepth;
 
       int buildTreeForGlobalVar(llvm::Module &M);
-      void printNodeInfo(TreeNode *node);
 
       int expandNode(
           TreeNode *node,

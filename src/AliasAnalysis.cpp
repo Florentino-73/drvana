@@ -1,5 +1,4 @@
 #include "DriverAnalyzerPass.hh"
-
 #include "SVF-FE/PAGBuilder.h"
 #include "SVF-FE/SVFIRBuilder.h"
 #include "SVF-FE/LLVMUtil.h"
@@ -9,15 +8,161 @@
 using namespace llvm;
 using namespace SVF;
 
-// 分析全局变量别名
 void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M) 
 {
   errs() << "\n************** Analyze Global Variables Aliases **************\n";
   errs() << "--------------------------------------------------------------\n";
 
   aliasesAnalysis(M);
-  andersonAnalysis(M);
 
+  for (auto gv_var : _global_vars) 
+  {
+    if (!_gv_tree_map[gv_var]) 
+    {
+      continue;
+    }
+
+    errs() << "Global variable: " << gv_var->getName().str() << "\n";
+    Tree *gv_tree = _gv_tree_map[gv_var];
+    TreeNode *root_node = gv_tree->getRootNode();
+
+    printTreeInfo(root_node);
+    setPointToSetforTree(root_node, M);
+
+    errs() << "test\n";
+    for (auto NodeID : root_node->getPointToSet())
+    {
+      errs() << NodeID << "\n";
+    }
+
+    // handleTreeNodeAliases(root_node, M);
+    handleLocalVarAliases(root_node, M);
+
+  }
+}
+
+void drvana::DriverAnalyzerPass::printTreeInfo(TreeNode *root) 
+{
+  if (!root) return;
+
+  std::queue<TreeNode *> node_queue;
+  node_queue.push(root);
+
+  while (!node_queue.empty()) 
+  {
+    TreeNode *node = node_queue.front();
+    node_queue.pop();
+
+    node->dump();
+
+    DIType* dt = node->getDIType();
+    if (dt != nullptr) 
+    {
+      errs() << "Printing Point-to Info for type node.\n";
+      auto struct_name = dbgutils::getSourceLevelTypeName(*dt);
+      auto var_name = dbgutils::getSourceLevelVariableName(*dt);
+      errs() << "[" << struct_name << "] [" << var_name << "]\n";
+    }
+ 
+    for (auto val : node->getValues()) 
+    {
+      // 打印values的数量
+      errs() << "Number of values: " << node->getValues().size() << "\n";
+
+      errs() << "Values: ";
+      if (auto inst = dyn_cast<llvm::Instruction>(val)) 
+      {
+        errs() << inst->getOpcodeName() << "\n";
+      } 
+      else if (auto gv = dyn_cast<llvm::GlobalVariable>(val)) 
+      {
+        errs() << gv->getName().str() << "\n";
+      }
+
+      printPointToInfo(val, *_module);
+    
+    }
+    errs() << "\n";
+
+    for (auto &child : node->getChildNodes()) 
+    {
+      node_queue.push(child);
+    }
+  }
+}
+
+void drvana::DriverAnalyzerPass::setPointToSetforTree(TreeNode *root, llvm::Module &M)
+{
+  if (!root) return;
+
+  std::queue<TreeNode *> node_queue;
+  node_queue.push(root);
+
+  while (!node_queue.empty()) 
+  {
+    TreeNode *node = node_queue.front();
+    node_queue.pop();
+
+    for (auto &child : node->getChildNodes()) 
+    {
+      node_queue.push(child);
+    }
+
+    for (auto val : node->getValues()) 
+    {
+      auto pts = getPointToSet(val, M);
+      node->setPointToSet(pts);
+    }
+  }
+}
+
+void drvana::DriverAnalyzerPass::handleTreeNodeAliases(TreeNode *root, Module &M)
+{
+  if (!root) return;
+
+  std::queue<TreeNode *> node_queue;
+  node_queue.push(root);
+
+  std::vector<TreeNode *> nodes;
+  while (!node_queue.empty()) 
+  {
+    TreeNode *node = node_queue.front();
+    node_queue.pop();
+    nodes.push_back(node);
+
+    for (auto &child : node->getChildNodes()) 
+    {
+      node_queue.push(child);
+    }
+  }
+
+  for (size_t i = 0; i < nodes.size(); ++i) 
+  {
+    for (size_t j = i + 1; j < nodes.size(); ++j) 
+    {
+      vector<NodeID> pts1 = getPointToSetNodeID(*nodes[i]->getValues().begin(), *_module);
+      vector<NodeID> pts2 = getPointToSetNodeID(*nodes[j]->getValues().begin(), *_module);
+
+      if (pts1.empty() || pts2.empty()) 
+      {
+        continue;
+      }
+
+      // 比较两个点集是否有交集
+      if (haveIntersection(pts1, pts2)) 
+      {
+        errs() << "Intersection detected between nodes " << i << " and " << j << "\n";
+        
+        // add alias edge
+        nodes[i]->addAliasEdge(nodes[j]);
+        nodes[j]->addAliasEdge(nodes[i]);
+      }
+    }
+  }
+}
+
+void drvana::DriverAnalyzerPass::handleLocalVarAliases(TreeNode *root, llvm::Module &M)
+{
   for (Function &F : M)
   {
     for (BasicBlock &BB : F) 
@@ -31,24 +176,23 @@ void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M)
 
           Value *localVarAddr = DbgDeclare->getAddress();
           DILocalVariable *localVar = DbgDeclare->getVariable();
+          if (!localVar) continue;
 
-          if (localVar) 
-          {
-            errs() << "Found local variable: " << localVar->getName() << "\n";
-            errs() << "Type: " << localVar->getType()->getName() << "\n";
-            errs() << "Address: " << *localVarAddr << "\n";
-          }
-
-          // 打印每个局部变量的 point-to set 信息
+          errs() << "Found local variable: " << localVar->getName() << "\n";
+          errs() << "Type: " << localVar->getType()->getName() << "\n";
+          errs() << "Address: " << *localVarAddr << "\n";
           printPointToInfo(localVarAddr, M);
           errs() << "\n";
           
+          // Todo: 比较局部变量与全局变量结构体域，point-to set有交集则将该局部变量作为新节点加入到 VT-Tree 中
+
+
+
+
         }
       }
     }
   }
-  
-  
 }
 
 void drvana::DriverAnalyzerPass::analyzeFunctionAliases(Function &F) 
@@ -153,22 +297,6 @@ void drvana::DriverAnalyzerPass::aliasesAnalysis(llvm::Module &M)
   }
 }
 
-void drvana::DriverAnalyzerPass::andersonAnalysis(llvm::Module &M)
-{
-  for (auto &global : M.globals())
-  {
-    if (global.isConstant())
-      continue;
-
-    if (!global.hasName())
-      continue;
-
-    errs() << "Global variable: " << global.getName() << "\n";
-    printPointToInfo(&global, M);
-    errs() << "\n";  
-  }
-}
-
 void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &M)
 {
   const PointsTo &pts = getPointToSet(V, M);
@@ -177,11 +305,9 @@ void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &
 
   NodeID node = ander->getPAG()->getValueNode(V);
   errs() << "NodeID: " << node << "\n";
-
   printPAGNodeInfo(node, ander);
 
   errs() << "Points-to set size: " << pts.count() << "\n";
-
   for (const auto &ptNodeID : pts)
   {
     errs() << "Points-to NodeID: " << ptNodeID << "\n";
@@ -191,7 +317,6 @@ void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &
 
 void drvana::DriverAnalyzerPass::printPAGNodeInfo(NodeID node, AndersenWaveDiff *ander)
 {
-  // 获取对应的PAG节点
   PAGNode *pagNode = ander->getPAG()->getGNode(node);
   if (pagNode)
   {

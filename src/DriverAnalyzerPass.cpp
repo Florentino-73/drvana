@@ -43,15 +43,15 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
     return false;
   }
 
-  // 标识驱动程序的状态变量
-  identifyStateVars(M);
-
-  // 构建并打印全局变量 VT-Tree 
-  buildTreeForGlobalVar(M);
-  printGlobalVarTrees(M);
   
-  // 全局变量别名分析
-  analyzeGlobalAliases(M);
+  identifyStateVars(M);     // 标识驱动程序的状态变量
+  
+  buildTreeForGlobalVar(M); // 构建全局变量 VT-Tree 
+  
+  analyzeGlobalAliases(M);  // 全局变量别名分析
+  
+  printGlobalVarTrees(M);   // 打印全局变量 VT-Tree
+
 
   // 构建并打印全局变量 Access Status
   // analyzeGlobalVarExternalFuncAccessStatus(M);
@@ -126,12 +126,12 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
            << (has_initializer ? " (initialized)" : " (uninitialized)")
            << (is_struct_type ? " (struct)" : " (non-struct)") << "\n\n";
 
-    for (auto user : global_var.users()) 
-    {
-      user->print(errs());
-      errs() << "\n";
-    }
-    errs() << "--------------------------------------------\n";
+    // for (auto user : global_var.users()) 
+    // {
+    //   user->print(errs());
+    //   errs() << "\n";
+    // }
+    // errs() << "--------------------------------------------\n";
   }   
 }
 
@@ -194,136 +194,11 @@ int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M)
     /* maintain tree info */
     gv_dt_tree->markTreeAsGlobalVariableTree();
     _gv_tree_map.insert(std::make_pair(gv, gv_dt_tree));
-
-    // Debug输出：打印每个节点的信息
-    errs() << "-----------------------------------\n";
-    errs() << "Global variable: " << gv->getName().str() << "\n";
-    printNodeInfo(root_node);
-
-    // 比较节点两两之间的 point-to set 是否有交集
-    // comparePointToSets(root_node, M);
-
   }
 
   // errs() << "-----------------------------------\n";
 
   return 0;
-}
-
-void drvana::DriverAnalyzerPass::printNodeInfo(TreeNode *node) 
-{
-  if (!node) return;
-
-  std::queue<TreeNode *> node_queue;
-  node_queue.push(node);
-
-  while (!node_queue.empty()) 
-  {
-    TreeNode *node = node_queue.front();
-    node_queue.pop();
-
-    node->dump();
-
-    errs() << "Printing Point-to Info for ";
-    DIType* dt = node->getDIType();
-    if (dt == nullptr) 
-    {
-      errs() << "null type node.\n";
-      continue;
-    }
-
-    auto struct_name = dbgutils::getSourceLevelTypeName(*dt);
-    auto var_name = dbgutils::getSourceLevelVariableName(*dt);
-    errs() << "[" << struct_name << "] [" << var_name << "]\n";
-
-    errs() << "Node at depth " << node->getDepth() << ": ";
-    errs() << "Is root: " << (node->isRootNode() ? "Yes" : "No") << ", ";
-    errs() << "Has " << node->numOfChild() << " children.\n";
-
-    errs() << "Values: ";
-    for (auto val : node->getValues()) 
-    {
-      if (auto inst = dyn_cast<llvm::Instruction>(val)) 
-      {
-        errs() << inst->getOpcodeName() << " ";
-      } 
-      else if (auto gv = dyn_cast<llvm::GlobalVariable>(val)) 
-      {
-        errs() << gv->getName().str() << " ";
-      }
-
-      printPointToInfo(val, *_module);
-    
-    }
-    errs() << "\n";
-
-    if (node->isStruct()) 
-    {
-      errs() << "Node represents a struct type.\n";
-    }
-    errs() << "\n";
-
-    for (auto &child : node->getChildNodes()) 
-    {
-      node_queue.push(child);
-    }
-  }
-}
-
-/**
- * @brief Compares the point-to sets of all nodes in a tree and adds alias edges if intersections are found.
- * 
- * This function traverses a tree starting from the given root node, collects all nodes,
- * and then compares the point-to sets of each pair of nodes. If an intersection is detected
- * between the point-to sets of any two nodes, an alias edge is added between those nodes.
- * 
- * @param root The root node of the tree to be analyzed.
- * @param M The LLVM module being analyzed.
- */
-void drvana::DriverAnalyzerPass::comparePointToSets(TreeNode *root, llvm::Module &M) 
-{
-  if (!root) return;
-
-  std::queue<TreeNode *> node_queue;
-  node_queue.push(root);
-
-  std::vector<TreeNode *> nodes;
-  while (!node_queue.empty()) 
-  {
-    TreeNode *node = node_queue.front();
-    node_queue.pop();
-    nodes.push_back(node);
-
-    for (auto &child : node->getChildNodes()) 
-    {
-      node_queue.push(child);
-    }
-  }
-
-  for (size_t i = 0; i < nodes.size(); ++i) 
-  {
-    for (size_t j = i + 1; j < nodes.size(); ++j) 
-    {
-      vector<NodeID> pts1 = getPointToSetNodeID(*nodes[i]->getValues().begin(), *_module);
-      vector<NodeID> pts2 = getPointToSetNodeID(*nodes[j]->getValues().begin(), *_module);
-
-      if (pts1.empty() || pts2.empty()) 
-      {
-        continue;
-      }
-
-      // 比较两个点集是否有交集
-      if (haveIntersection(pts1, pts2)) 
-      {
-        errs() << "Intersection detected between nodes " << i << " and " << j << "\n";
-        
-        // add alias egde
-        nodes[i]->addAliasEdge(nodes[j]);
-        nodes[j]->addAliasEdge(nodes[i]);
-      }
-    }
-  }
-
 }
 
 /**

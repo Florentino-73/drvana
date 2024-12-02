@@ -6,6 +6,10 @@
 #include "PDGEnums.hh"
 #include "PDGUtils.hh"
 #include "DataAccessState.hh"
+#include "SVF-FE/PAGBuilder.h"
+#include "SVF-FE/SVFIRBuilder.h"
+#include "SVF-FE/LLVMUtil.h"
+#include "SVF-FE/Graph2Json.h"
 #include <set>
 
 namespace drvana
@@ -127,15 +131,17 @@ namespace drvana
       bool hasValue() { return !_values.empty(); }
       std::unordered_set<llvm::Value *> &getValues() { return _values; }
 
-      void addAliasEdge(TreeNode *aliasNode);
+      // alias
+      void addAliasEdge(TreeNode *aliasNode) { aliasEdges.push_back(aliasNode); }
+      void getAliasEdges(std::vector<TreeNode *> &edges) { edges = aliasEdges; }
+      void setPointToSet(const SVF::PointsTo& pts) { pointToSet = pts; }
+      SVF::PointsTo getPointToSet() { return pointToSet; }
 
       void print(llvm::raw_fd_ostream &output_file);
       void print();
       void printTypeNode(llvm::raw_fd_ostream &output_file, int indent);
       void printTypeNode(int indent);
       void printTreeNodeAccessInfo();
-
-      void dumpInfo(llvm::Module &M);
 
     public:
       bool is_shared = false;
@@ -157,7 +163,9 @@ namespace drvana
       bool _is_accessed_in_atomic_region = false;
       bool _can_opt_out = false;
 
+      // alias
       std::vector<TreeNode *> aliasEdges;
+      SVF::PointsTo pointToSet;
       
       // FIXME: outdated
       std::string _alloc_str;

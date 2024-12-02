@@ -144,7 +144,15 @@ void drvana::TreeNode::computeDerivedAddrVarsFromParent()
 
 void drvana::TreeNode::dump()
 {
-  errs() << _depth << " - " << static_cast<int>(_node_type) << "\n";
+  errs() << "TreeNode Dump:\n";
+  errs() << "  Depth: " << _depth << "\n";
+  errs() << "  Node Type: " << static_cast<int>(_node_type) << "\n";
+  errs() << "  Function: " << (_func ? _func->getName().str() : "null") << "\n";
+  errs() << "  DIType: " << (_node_di_type ? dbgutils::getSourceLevelTypeName(*_node_di_type) : "null") << "\n";
+  errs() << "  Parent Node: " << (_parent_node ? "exists" : "null") << "\n";
+  errs() << "  Number of Children: " << _children.size() << "\n";
+  errs() << "  Address Variables: " << _addr_vars.size() << "\n";
+  errs() << "  Alias Edges: " << aliasEdges.size() << "\n";
 }
 
 //  ====== Tree =======
@@ -283,11 +291,6 @@ void drvana::Tree::print(llvm::raw_fd_ostream &output_file)
   _root_node->print(output_file);
 
   output_file << "\n\n";
-}
-
-void drvana::TreeNode::addAliasEdge(TreeNode *aliasNode)
-{
-  aliasEdges.push_back(aliasNode);
 }
 
 // 递归打印树节点的信息
