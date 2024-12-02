@@ -70,21 +70,21 @@ int main()
 {
   printf("Initializing device: %s\n", DEVICE_NAME);
 
-  init_device_wrapper();
+  init_device_wrapper();  
+  print_device_values();  
+  
+  int temp_value = 0x9999;
+  *dev_wrapper.regs.reg_int_ptr2 = temp_value;  
 
-  dev_wrapper.regs.reg_int_ptr2 = dev_wrapper.regs.reg_int_ptr1;
-
-  print_device_values();
-
-  modify_device_wrapper(10, 20);
+  modify_device_wrapper(10, 20); 
   printf("\nAfter modifying dev_wrapper:\n");
-  print_device_values();
+  print_device_values();  
 
-  modify_device_registers(0x05, 0x5678);
+  modify_device_registers(0x05, 0x5678);  
   printf("\nAfter modifying registers:\n");
-  print_device_values();
+  print_device_values(); 
 
-  free_device_resources();
+  free_device_resources(); 
 
   printf("Device uninitialized.\n");
 

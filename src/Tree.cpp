@@ -1,4 +1,5 @@
 #include "Tree.hh"
+#include "DriverAnalyzerPass.hh"
 
 using namespace llvm;
 

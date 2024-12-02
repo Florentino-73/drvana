@@ -40,11 +40,10 @@ namespace drvana
       void andersonAnalysis(llvm::Module &M);
 
       void printPointToInfo(llvm::Value *V, llvm::Module &M);
+      void printPAGNodeInfo(SVF::NodeID node, SVF::AndersenWaveDiff *ander);
       const SVF::PointsTo &getPointToSet(llvm::Value *V, llvm::Module &M);
       std::vector<SVF::NodeID> getPointToSetNodeID(llvm::Value *V, llvm::Module &M);
       void comparePointToSets(TreeNode *root, llvm::Module &M);
-
-      void addAliasEdge(TreeNode *node1, TreeNode *node2);
 
       bool haveIntersection(const SVF::PointsTo &pts1, const SVF::PointsTo &pts2);
       bool haveIntersection(vector<SVF::NodeID> pts1, vector<SVF::NodeID> pts2);

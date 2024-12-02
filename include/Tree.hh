@@ -135,6 +135,8 @@ namespace drvana
       void printTypeNode(int indent);
       void printTreeNodeAccessInfo();
 
+      void dumpInfo(llvm::Module &M);
+
     public:
       bool is_shared = false;
       bool is_ioremap = false;

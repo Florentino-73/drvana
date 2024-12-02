@@ -126,12 +126,12 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
            << (has_initializer ? " (initialized)" : " (uninitialized)")
            << (is_struct_type ? " (struct)" : " (non-struct)") << "\n\n";
 
-    // for (auto user : global_var.users()) 
-    // {
-    //   user->print(errs());
-    //   errs() << "\n";
-    // }
-    // errs() << "--------------------------------------------\n";
+    for (auto user : global_var.users()) 
+    {
+      user->print(errs());
+      errs() << "\n";
+    }
+    errs() << "--------------------------------------------\n";
   }   
 }
 
@@ -200,8 +200,8 @@ int drvana::DriverAnalyzerPass::buildTreeForGlobalVar(Module &M)
     errs() << "Global variable: " << gv->getName().str() << "\n";
     printNodeInfo(root_node);
 
-    // 比较节点两两之间的point-to set是否有交集
-    comparePointToSets(root_node, M);
+    // 比较节点两两之间的 point-to set 是否有交集
+    // comparePointToSets(root_node, M);
 
   }
 
@@ -224,6 +224,18 @@ void drvana::DriverAnalyzerPass::printNodeInfo(TreeNode *node)
 
     node->dump();
 
+    errs() << "Printing Point-to Info for ";
+    DIType* dt = node->getDIType();
+    if (dt == nullptr) 
+    {
+      errs() << "null type node.\n";
+      continue;
+    }
+
+    auto struct_name = dbgutils::getSourceLevelTypeName(*dt);
+    auto var_name = dbgutils::getSourceLevelVariableName(*dt);
+    errs() << "[" << struct_name << "] [" << var_name << "]\n";
+
     errs() << "Node at depth " << node->getDepth() << ": ";
     errs() << "Is root: " << (node->isRootNode() ? "Yes" : "No") << ", ";
     errs() << "Has " << node->numOfChild() << " children.\n";
@@ -240,7 +252,6 @@ void drvana::DriverAnalyzerPass::printNodeInfo(TreeNode *node)
         errs() << gv->getName().str() << " ";
       }
 
-      // debug: print point-to info
       printPointToInfo(val, *_module);
     
     }
@@ -277,8 +288,6 @@ void drvana::DriverAnalyzerPass::comparePointToSets(TreeNode *root, llvm::Module
   node_queue.push(root);
 
   std::vector<TreeNode *> nodes;
-
-  // 收集所有节点
   while (!node_queue.empty()) 
   {
     TreeNode *node = node_queue.front();
@@ -303,24 +312,18 @@ void drvana::DriverAnalyzerPass::comparePointToSets(TreeNode *root, llvm::Module
         continue;
       }
 
-
       // 比较两个点集是否有交集
       if (haveIntersection(pts1, pts2)) 
       {
         errs() << "Intersection detected between nodes " << i << " and " << j << "\n";
         
         // add alias egde
-        addAliasEdge(nodes[i], nodes[j]);
+        nodes[i]->addAliasEdge(nodes[j]);
+        nodes[j]->addAliasEdge(nodes[i]);
       }
     }
   }
 
-}
-
-void drvana::DriverAnalyzerPass::addAliasEdge(TreeNode *node1, TreeNode *node2) 
-{
-    node1->addAliasEdge(node2);
-    node2->addAliasEdge(node1);
 }
 
 /**

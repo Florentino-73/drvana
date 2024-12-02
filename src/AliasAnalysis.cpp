@@ -18,16 +18,41 @@ void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M)
   aliasesAnalysis(M);
   andersonAnalysis(M);
 
-  // for (Function &F : M) 
-  // {
-  //   analyzeFunctionAliases(F);
-  // }
+  for (Function &F : M)
+  {
+    for (BasicBlock &BB : F) 
+    {
+      for (Instruction &I : BB) 
+      {  
+        // 查找 dbg.declare 指令 (DbgDeclareInst)
+        if (auto *DbgDeclare = dyn_cast<DbgDeclareInst>(&I)) 
+        {
+          errs() << "Function: " << F.getName() << "\n";
+
+          Value *localVarAddr = DbgDeclare->getAddress();
+          DILocalVariable *localVar = DbgDeclare->getVariable();
+
+          if (localVar) 
+          {
+            errs() << "Found local variable: " << localVar->getName() << "\n";
+            errs() << "Type: " << localVar->getType()->getName() << "\n";
+            errs() << "Address: " << *localVarAddr << "\n";
+          }
+
+          // 打印每个局部变量的 point-to set 信息
+          printPointToInfo(localVarAddr, M);
+          errs() << "\n";
+          
+        }
+      }
+    }
+  }
+  
   
 }
 
 void drvana::DriverAnalyzerPass::analyzeFunctionAliases(Function &F) 
 {
-  // errs() << "Function: " << F.getName() << "\n";
   PTAWrapper &ptaw = PTAWrapper::getInstance();
 
   for (auto &inst1 : instructions(F)) 
@@ -112,15 +137,12 @@ llvm::AliasResult drvana::DriverAnalyzerPass::queryAliasUnderApporximate(llvm::V
 
 void drvana::DriverAnalyzerPass::aliasesAnalysis(llvm::Module &M)
 {
-  // 遍历模块中的所有全局别名
   for (GlobalAlias &GA : M.aliases())
   {
     if (llvm::Constant *aliasee = dyn_cast<GlobalObject>(GA.getAliasee()))
     {
-      // 检查是否是全局变量
       if (const GlobalVariable *GV = dyn_cast<GlobalVariable>(aliasee))
         errs() << "  Alias points to global variable: " << GV->getName() << "\n\n";
-      // 检查是否是函数
       else if (const Function *F = dyn_cast<Function>(aliasee))
         errs() << "  Alias points to function: " << F->getName() << "\n\n";
       else
@@ -133,7 +155,6 @@ void drvana::DriverAnalyzerPass::aliasesAnalysis(llvm::Module &M)
 
 void drvana::DriverAnalyzerPass::andersonAnalysis(llvm::Module &M)
 {
-  // 遍历模块中的全局变量
   for (auto &global : M.globals())
   {
     if (global.isConstant())
@@ -143,23 +164,33 @@ void drvana::DriverAnalyzerPass::andersonAnalysis(llvm::Module &M)
       continue;
 
     errs() << "Global variable: " << global.getName() << "\n";
-    printPointToInfo(&global, M);  
-  
+    printPointToInfo(&global, M);
+    errs() << "\n";  
   }
 }
 
 void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &M)
 {
+  const PointsTo &pts = getPointToSet(V, M);
   PTAWrapper &ptaw = PTAWrapper::getInstance();
-  if (!ptaw.hasPTASetup())
-    ptaw.setupPTA(M);
-
   AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
-  
-  // 获取给定llvm::Value的NodeID
+
   NodeID node = ander->getPAG()->getValueNode(V);
   errs() << "NodeID: " << node << "\n";
-  
+
+  printPAGNodeInfo(node, ander);
+
+  errs() << "Points-to set size: " << pts.count() << "\n";
+
+  for (const auto &ptNodeID : pts)
+  {
+    errs() << "Points-to NodeID: " << ptNodeID << "\n";
+    printPAGNodeInfo(ptNodeID, ander);
+  }
+}
+
+void drvana::DriverAnalyzerPass::printPAGNodeInfo(NodeID node, AndersenWaveDiff *ander)
+{
   // 获取对应的PAG节点
   PAGNode *pagNode = ander->getPAG()->getGNode(node);
   if (pagNode)
@@ -171,44 +202,20 @@ void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &
     
     if (pagNode->hasValue())
     {
-      if (const llvm::Value *v = pagNode->getValue())
+      const llvm::Value *v = pagNode->getValue();
+      if (v)
       {
         errs() << *v << "\n"; 
+      }
+      else
+      {
+        errs() << "No LLVM value associated with this PAG node.\n";
       }
     }
     else
     {
-      errs() << "No associated LLVM value\n";
+      errs() << "No value associated with this PAG node.\n";
     }
-  }
-
-  // 获取该Node的Point-to set
-  const PointsTo &pts = ander->getPts(node);
-  errs() << "Points-to set size: " << pts.count() << "\n";
-
-  // 输出Points-to set中的节点信息
-  for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
-  {
-    errs() << "Points-to NodeID: " << *it << "\n";
-    PAGNode *ptsNode = ander->getPAG()->getGNode(*it);
-    if (ptsNode)
-    {
-      ICFGPrinter icfgPrinter;
-      std::string pt_node_type = icfgPrinter.getPAGNodeKindValue(ptsNode->getNodeKind());
-      errs() << "Points-to PAG Node Type: " << pt_node_type << "\n";
-      if (ptsNode->hasValue())
-      {
-        if (const llvm::Value *v = ptsNode->getValue())
-        {
-          errs() << "Points-to PAG Node Value: " << *v << "\n";
-        }
-      }
-      else
-      {
-        errs() << "No associated LLVM value\n";
-      }
-    }
-    errs() << "\n";
   }
 }
 
@@ -227,14 +234,7 @@ const PointsTo& drvana::DriverAnalyzerPass::getPointToSet(llvm::Value *V, llvm::
 
 std::vector<NodeID> drvana::DriverAnalyzerPass::getPointToSetNodeID(llvm::Value *V, llvm::Module &M)
 {
-  // 创建Andersen指针分析对象
-  PTAWrapper &ptaw = PTAWrapper::getInstance();
-  if (!ptaw.hasPTASetup())
-    ptaw.setupPTA(M);
-
-  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
-  NodeID node = ander->getPAG()->getValueNode(V);
-  const PointsTo &pts = ander->getPts(node);
+  const PointsTo &pts = getPointToSet(V, M);
   
   std::vector<NodeID> node_ids;
   for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
