@@ -31,6 +31,7 @@ namespace drvana
     RETURN,
     FUNC_ENTRY,
     GLOBAL_VAR,
+    LOCAL_VAR,
     CALL,
     GLOBAL_TYPE,
     FUNC

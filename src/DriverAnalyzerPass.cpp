@@ -43,7 +43,6 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
     return false;
   }
 
-  
   identifyStateVars(M);     // 标识驱动程序的状态变量
   
   buildTreeForGlobalVar(M); // 构建全局变量 VT-Tree 

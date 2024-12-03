@@ -151,6 +151,7 @@ void drvana::TreeNode::dump()
   errs() << "  DIType: " << (_node_di_type ? dbgutils::getSourceLevelTypeName(*_node_di_type) : "null") << "\n";
   errs() << "  Parent Node: " << (_parent_node ? "exists" : "null") << "\n";
   errs() << "  Number of Children: " << _children.size() << "\n";
+  errs() << "  Number of values: " << _values.size() << "\n";
   errs() << "  Address Variables: " << _addr_vars.size() << "\n";
   errs() << "  Alias Edges: " << aliasEdges.size() << "\n";
 }
