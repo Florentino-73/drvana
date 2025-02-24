@@ -3,18 +3,33 @@
 #include "SVF-FE/SVFIRBuilder.h"
 #include "SVF-FE/LLVMUtil.h"
 #include "SVF-FE/Graph2Json.h"
+#include "Graphs/SVFG.h"
 #include "WPA/Andersen.h"
 
 using namespace llvm;
 using namespace SVF;
 using namespace std;
 
-void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M) 
+void drvana::DriverAnalyzerPass::analyzeGlobalVarAliases(Module &M) 
 {
   errs() << "\n************** Analyze Global Variables Aliases **************\n";
   errs() << "--------------------------------------------------------------\n";
 
-  aliasesAnalysis(M);
+  // points-to analysis
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  if (!ptaw.hasPTASetup())
+  {
+    ptaw.setupPTA(M);
+  }
+  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
+  
+  // SVFModule* svfModule = LLVMModuleSet::getLLVMModuleSet()->buildSVFModule(M);
+  // PAGBuilder builder;
+  // PAG *pag = builder.build(svfModule);
+  // FlowSensitive* ander = FlowSensitive::createFSWPA(pag);
+
+  aliasesDemo(ander, M);
+  analyzeAliasesSet(ander, M);
 
   for (auto gv_var : _global_vars) 
   {
@@ -23,21 +38,191 @@ void drvana::DriverAnalyzerPass::analyzeGlobalAliases(Module &M)
       continue;
     }
 
-    errs() << "Global variable: " << gv_var->getName().str() << "\n";
+    errs() << "Global variable: " << gv_var->getName().str() << "\n\n";
     Tree *gv_tree = _gv_tree_map[gv_var];
     TreeNode *root_node = gv_tree->getRootNode();
     
-    setPointToSetforTree(root_node, M);
-    
-    handleTreeNodeAliases(root_node, M);
-    handleLocalVarAliases(root_node, M);
+    setPointToSetforTree(root_node, M);   // 为树中每个结构体的域添加指向集
+    handleTreeNodeAliases(ander, root_node, M);  // 处理树中结点之间的别名关系
+    handleLocalVarAliases(ander, root_node, M);  // 处理局部变量与全局变量结点之间的别名关系
 
     printTreeInfo(root_node);
 
   }
 }
 
-void drvana::DriverAnalyzerPass::setPointToSetforTree(TreeNode *root, llvm::Module &M)
+void drvana::DriverAnalyzerPass::aliasesDemo(PointerAnalysis* pta, Module &M)
+{
+  set<Instruction *> all_insts = getAllInst();
+  for (auto inst : all_insts)
+  {
+    NodeID node = pta->getPAG()->getValueNode(inst);
+    errs() << "NodeID: " << node << "\n";
+    errs() << "Instruction: " << *inst << "\n";
+    printPAGNodeInfo(node, pta);
+    const PointsTo &pts = pta->getPts(node);
+    errs() << "Point-to Set: ";
+    for (auto pt : pts)
+    {
+      errs() << pt << " ";
+    }
+    errs() << "\n\n";
+  }
+
+  // for (auto inst1 : all_insts) 
+  // {
+  //   if (!inst1->getType()->isPointerTy()) 
+  //     continue;
+
+  //   for (auto inst2 : all_insts) 
+  //   {
+  //     if (inst1 == inst2) 
+  //     continue;
+  //     if (!inst2->getType()->isPointerTy())
+  //     continue;
+
+  //     AliasResult aa_result = aliasQuery(pta, inst1, inst2);
+
+  //     if (aa_result != NoAlias) 
+  //     {
+  //       errs() << "Instruction 1: " << *inst1 << "\n";
+  //       NodeID node1 = pta->getPAG()->getValueNode(inst1);
+  //       errs() << "NodeID: " << node1 << "\n";
+  //       errs() << "Instruction 2: " << *inst2 << "\n";
+  //       NodeID node2 = pta->getPAG()->getValueNode(inst2);
+  //       errs() << "NodeID: " << node2 << "\n";
+  //       errs() << "Alias result: ";
+  //       if (aa_result == MustAlias) 
+  //         errs() << "MustAlias\n";
+  //       else 
+  //         errs() << "MayAlias\n";
+  //       errs() << "\n";
+  //     }
+  //   }
+  // }
+  
+
+  // // // Build Program Assignment Graph (PAG)
+  // PAGBuilder builder;
+  // PAG *pag = builder.build(svfModule);
+
+  // // Create Andersen's pointer analysis
+  // AndersenWaveDiff* ander = AndersenWaveDiff::createAndersenWaveDiff(pag);
+  // Steensgaard* ander = Steensgaard::createSteensgaard(pag);
+  // FlowSensitive* ander = FlowSensitive::createFSWPA(pag);
+
+  // SVFValue* svfVal = LLVMModuleSet::getLLVMModuleSet()->getSVFValue(GI);
+  // NodeID pNodeId = pta->getPAG()->getValueNode(svfVal);
+  // const PointsTo& pts = pta->getPts(pNodeId);
+  // if(!pts.empty())
+  // {
+  //   for(unsigned pt: pts)
+  //   {
+  //     if (!pta->getPAG()->hasGNode(pt))
+  //     {
+  //       errs() << "PAG doesn't have the Node: "<< std::to_string(pt) << "\n";
+  //       exit(1);
+  //     }
+  //     PAGNode* targetPtr = pta->getPAG()->getGNode(pt);
+  //     if(targetPtr->hasValue())
+  //     {
+  //       outs() << "The object being pointed to is: " << targetPtr->getValue()->toString() << "\n";
+  //       Value* val = const_cast<Value*>(LLVMModuleSet::getLLVMModuleSet()->getLLVMValue(targetPtr->getValue()));
+  //     }
+  //   }
+  // }
+}
+
+void drvana::DriverAnalyzerPass::analyzeAliasesSet(PointerAnalysis *pta, Module &M)
+{
+  set<Instruction *> all_insts = getAllInst();
+  for (auto inst1 : all_insts) 
+  {
+    if (!inst1->getType()->isPointerTy()) 
+      continue;
+
+    for (auto inst2 : all_insts) 
+    {
+      if (inst1 == inst2) 
+      continue;
+      if (!inst2->getType()->isPointerTy())
+      continue;
+
+      AliasResult aa_result = aliasQuery(pta, inst1, inst2);
+
+      if (aa_result != NoAlias) 
+      {
+        NodeID node1 = pta->getPAG()->getValueNode(inst1);
+        NodeID node2 = pta->getPAG()->getValueNode(inst2);
+        UnionFind &alias_set = getAliasSet();
+        alias_set.unite(node1, node2);
+      }
+    }
+  }
+}
+
+AliasResult drvana::DriverAnalyzerPass::aliasQuery(PointerAnalysis* pta, Value *v1, Value *v2)
+{
+  // svf alias query
+  AliasResult svf_aa_result = SVFAliasQuery(pta, v1, v2);
+  if (svf_aa_result != NoAlias)
+    return svf_aa_result;
+  
+  // 对于 SVF 中未标记为别名的情况，添加以下规定：
+  // 1. 一条为 alloca 指令，另一条为 load 指令，且 load 指令的地址操作数为 alloca 指令的左值(user), 则认为两者可能别名
+  // 2. 一条为 alloca 指令，另一条为 store 指令，且 store 指令的地址操作数为 alloca 指令的左值(user)，则认为两者可能别名
+
+  if (isa<AllocaInst>(v1) && isa<LoadInst>(v2))
+  {
+    AllocaInst *alloca = dyn_cast<AllocaInst>(v1);
+    LoadInst *load = dyn_cast<LoadInst>(v2);
+    for(auto user : alloca->users())
+    {
+      if (user == load)
+        return MayAlias;
+    }
+  }
+
+  if (isa<AllocaInst>(v1) && isa<StoreInst>(v2))
+  {
+    AllocaInst *alloca = dyn_cast<AllocaInst>(v1);
+    StoreInst *store = dyn_cast<StoreInst>(v2);
+    for(auto user : alloca->users())
+    {
+      if (user == store)
+        return MayAlias;
+    }
+  }
+
+  // handle load instruction  
+  // 3. 两条 load 指令，且两者的地址操作数相同，则认为两者必定别名
+  // 4. 一条 load 指令，另一条为 store 指令，且 store 指令的左值为 load 指令的地址操作数，则认为两者必定别名
+  if (LoadInst* li = dyn_cast<LoadInst>(v1))
+  {
+    auto load_addr = li->getPointerOperand();
+    for (auto user : load_addr->users())
+    {
+      if (isa<LoadInst>(user))
+      {
+        if (user == v2)
+          return MustAlias;
+      }
+      
+      if (StoreInst *si = dyn_cast<StoreInst>(user))
+      {
+        if (si->getPointerOperand() == load_addr)
+        {
+          if (si->getValueOperand() == v2)
+            return MustAlias;
+        }
+      }
+    }
+  }
+
+  return NoAlias;
+}
+
+void drvana::DriverAnalyzerPass::setPointToSetforTree(TreeNode *root, Module &M)
 {
   vector<TreeNode *> nodes = getAllNodes(root);
   for (auto node : nodes) 
@@ -50,11 +235,11 @@ void drvana::DriverAnalyzerPass::setPointToSetforTree(TreeNode *root, llvm::Modu
   }
 }
 
-void drvana::DriverAnalyzerPass::handleTreeNodeAliases(TreeNode *root, Module &M)
+void drvana::DriverAnalyzerPass::handleTreeNodeAliases(PointerAnalysis* pta, TreeNode *root, Module &M)
 {
   vector<TreeNode *> nodes = getAllNodes(root);
 
-  for (size_t i = 0; i < nodes.size(); ++i) 
+  for (size_t i = 0; i < nodes.size()-1; ++i) 
   {
     for (size_t j = i + 1; j < nodes.size(); ++j) 
     {
@@ -97,197 +282,109 @@ void drvana::DriverAnalyzerPass::handleTreeNodeAliases(TreeNode *root, Module &M
   }
 }
 
-void drvana::DriverAnalyzerPass::handleLocalVarAliases(TreeNode *root, llvm::Module &M)
+void drvana::DriverAnalyzerPass::handleLocalVarAliases(PointerAnalysis* pta, TreeNode *root, llvm::Module &M)
 {
-  for (Function &F : M)
-  {
-    for (BasicBlock &BB : F) 
+  // 创建一个数据结构保存所有局部变量及地址构成的对
+  set<pair<Value *, DILocalVariable *>> localVarPairs;
+  for (auto I : getAllInst()) 
+  {  
+    // 每条 dbg.declare 指令 (DbgDeclareInst) 对应一个 local var
+    if (auto *DbgDeclare = dyn_cast<DbgDeclareInst>(I)) 
     {
-      for (Instruction &I : BB) 
-      {  
-        // 每条 dbg.declare 指令 (DbgDeclareInst) 对应一个 local var
-        if (auto *DbgDeclare = dyn_cast<DbgDeclareInst>(&I)) 
-        {
-          // errs() << "Function: " << F.getName() << "\n";
+      Value *localVarAddr = DbgDeclare->getAddress();
+      DILocalVariable *localVar = DbgDeclare->getVariable();
+      if (!localVar) continue;
 
-          Value *localVarAddr = DbgDeclare->getAddress();
-          DILocalVariable *localVar = DbgDeclare->getVariable();
-          if (!localVar) continue;
-
-          // errs() << "Local variable: " << localVar->getName() << "\n";
-          // errs() << "Type: " << localVar->getType()->getName() << "\n";
-          // errs() << "Address: " << *localVarAddr << "\n";
-          // printPointToInfo(localVarAddr, M);
-          // errs() << "\n";
-          
-          // Todo: 比较局部变量与全局变量结构体域，point-to set有交集则将该局部变量作为新节点加入到 VT-Tree 中
-          const PointsTo &local_var_pts = getPointToSet(localVarAddr, M);
-          vector<TreeNode *> nodes = getAllNodes(root);
-          for (auto node : nodes) 
-          {
-            PointsTo node_pts = node->getPointToSet();
-            PointsTo intersection = local_var_pts & node_pts;
-            if (!intersection.empty()) 
-            {
-              // 考虑到 null type node 的情况
-              DIType *nodeDIType = node->getDIType();
-              if (!nodeDIType) 
-              {
-                errs() << "Found Intersection between local var " << localVar->getName() << " and node " << "null" << ".\n";
-              } 
-              else 
-              {
-                errs() << "Found Intersection between local var " << localVar->getName() << " and node " << nodeDIType->getName() << ".\n";
-              }
-              errs() << "Local var point-to set: ";
-              for (auto NodeID : local_var_pts) 
-              {
-                errs() << NodeID << " ";
-              }
-              errs() << "\n";
-
-              errs() << "Node point-to set: ";
-              for (auto NodeID : node_pts) 
-              {
-                errs() << NodeID << " ";
-              }
-              errs() << "\n";
-
-              errs() << "Intersection: ";
-              for (auto NodeID : intersection) 
-              {
-                errs() << NodeID << " ";
-              }
-              errs() << "\n\n";
-
-              // 构建局部变量的 VT-Tree 节点
-              DIType *localVarDIType = localVar->getType();
-              int depth = node->getDepth();
-              TreeNode *parent = node->getParentNode();
-              Tree *tree = node->getTree();
-              TreeNode *local_var_node = new TreeNode(localVarDIType, depth, parent, tree, GraphNodeType::LOCAL_VAR);
-              
-              // 将局部变量的值与节点绑定，更新映射
-              local_var_node->setDILocalVariable(*localVar);
-              local_var_node->addAddrVar(*localVarAddr);
-              local_var_node->setPointToSet(local_var_pts);
-              local_var_node->addValue(localVarAddr);
-
-              // 将局部变量节点加入到 VT-Tree 中
-              parent->insertChildNode(local_var_node);
-            
-              // 添加别名边
-              node->addAliasEdge(local_var_node);
-              local_var_node->addAliasEdge(node);
-            }
-          }
-
-        }
-      }
+      errs() << "Local variable: " << localVar->getName() << "\n";
+      errs() << "Type: " << localVar->getType()->getName() << "\n";
+      errs() << "Address: " << *localVarAddr << "\n";
+      printPointToInfo(localVarAddr, M);
+      errs() << "\n";
+      
+      localVarPairs.insert(pair<Value *, DILocalVariable *>(localVarAddr, localVar));
     }
   }
-}
 
-void drvana::DriverAnalyzerPass::aliasesAnalysis(llvm::Module &M)
-{
-  for (GlobalAlias &GA : M.aliases())
+  for(auto localVarPair1 : localVarPairs)
   {
-    if (llvm::Constant *aliasee = dyn_cast<GlobalObject>(GA.getAliasee()))
+    Value *localVarAddr1 = localVarPair1.first;
+    DILocalVariable *localVar1 = localVarPair1.second;
+    NodeID node1 = pta->getPAG()->getValueNode(localVarAddr1);
+    for(auto localVarPair2 : localVarPairs)
     {
-      if (const GlobalVariable *GV = dyn_cast<GlobalVariable>(aliasee))
-        errs() << "  Alias points to global variable: " << GV->getName() << "\n\n";
-      else if (const Function *F = dyn_cast<Function>(aliasee))
-        errs() << "  Alias points to function: " << F->getName() << "\n\n";
-      else
-        errs() << "  Alias points to an unknown global object.\n";
-    }
-    else
-      errs() << "  Could not resolve aliasee for alias: " << GA.getName() << "\n\n";
-  }
-}
+      Value *localVarAddr2 = localVarPair2.first;
+      DILocalVariable *localVar2 = localVarPair2.second;
+      NodeID node2 = pta->getPAG()->getValueNode(localVarAddr2);
+      if(localVarAddr1 == localVarAddr2)
+        continue;
+      AliasResult aa_result = aliasNodeQuery(node1, node2);
 
-void drvana::DriverAnalyzerPass::analyzeFunctionAliases(Function &F) 
-{
-  PTAWrapper &ptaw = PTAWrapper::getInstance();
-
-  for (auto &inst1 : instructions(F)) 
-  {
-    if (!inst1.getType()->isPointerTy()) 
-      continue;
-
-    for (auto &inst2 : instructions(F)) 
-    {
-      if (&inst1 == &inst2) 
-      continue;
-      if (!inst2.getType()->isPointerTy())
-      continue;
-
-      AliasResult anders_aa_result = ptaw.queryAlias(inst1, inst2);
-      AliasResult aa_result = queryAliasUnderApporximate(inst1, inst2);
-
-      if (anders_aa_result != NoAlias || aa_result != NoAlias) 
+      if (aa_result != NoAlias) 
       {
-        errs() << "Alias detected in function " << F.getName() << ":\n";
-        errs() << "  Instruction 1: ";
-        inst1.print(errs());
-        errs() << "\n  Instruction 2: ";
-        inst2.print(errs());
-        errs() << "\n  Alias result: ";
-
-        if (anders_aa_result == MustAlias || aa_result == MustAlias) 
+        errs() << "Local variable 1: " << localVar1->getName() << "\n";
+        errs() << "Local variable 2: " << localVar2->getName() << "\n";
+        errs() << "Alias result: ";
+        if (aa_result == MustAlias) 
           errs() << "MustAlias\n";
         else 
           errs() << "MayAlias\n";
+        errs() << "\n";
       }
     }
   }
-}
-
-llvm::AliasResult drvana::DriverAnalyzerPass::queryAliasUnderApporximate(llvm::Value &v1, llvm::Value &v2)
-{
-  if (!v1.getType()->isPointerTy() || !v2.getType()->isPointerTy())
-    return NoAlias;
-
-  // check bit cast
-  if (BitCastInst *bci = dyn_cast<BitCastInst>(&v1))
-  {
-    if (bci->getOperand(0) == &v2)
-      return MustAlias;
-  }
-
-  // handle load instruction  
-  // case 1: v1 and v2 both load inst to same addr
-  // case 2: v1 is load and (one user of addr is store inst && v2 is operand of this user)
-  if (LoadInst* li = dyn_cast<LoadInst>(&v1))
-  {
-    auto load_addr = li->getPointerOperand();
-    for (auto user : load_addr->users())
-    {
-      if (isa<LoadInst>(user))
-      {
-        if (user == &v2)
-          return MustAlias;
-      }
       
-      if (StoreInst *si = dyn_cast<StoreInst>(user))
+  // 比较局部变量与全局变量各个域之间的 point-to set
+  // 如果有交集则将该局部变量作为新节点加入到 VT-Tree 中
+  for(auto localVarPair : localVarPairs) 
+  {
+    Value *localVarAddr = localVarPair.first;
+    DILocalVariable *localVar = localVarPair.second;
+    const PointsTo &local_var_pts = getPointToSet(localVarAddr, M);
+    NodeID svf_node1 = pta->getPAG()->getValueNode(localVarAddr);
+    
+    vector<TreeNode *> nodes = getAllNodes(root);
+    for (auto node : nodes) 
+    {
+      PointsTo node_pts = node->getPointToSet();
+      AliasResult aa_result = NoAlias;
+      for(auto val: node->getValues())
       {
-        if (si->getPointerOperand() == load_addr)
+        NodeID svf_node2 = pta->getPAG()->getValueNode(val);
+        if(aliasNodeQuery(svf_node1, svf_node2) != NoAlias)
         {
-          if (si->getValueOperand() == &v2)
-            return MustAlias;
+          aa_result = aliasNodeQuery(svf_node1, svf_node2);
+          errs() << "val: " << *val << "\n";
+          errs() << "svf_node1: " << svf_node1 << "\n";
+          errs() << "svf_node2: " << svf_node2 << "\n";
+          errs() << "Found alias between local variable [" << localVar->getName() << "] and node [" << val->getName() << "]\n";
+          
         }
       }
+
+      if(aa_result != NoAlias)
+      {
+        // 构建局部变量的 VT-Tree 节点
+        DIType *localVarDIType = localVar->getType();
+        int depth = node->getDepth();
+        TreeNode *parent = node->getParentNode();
+        Tree *tree = node->getTree();
+        TreeNode *local_var_node = new TreeNode(localVarDIType, depth, parent, tree, GraphNodeType::LOCAL_VAR);
+        
+        // 将局部变量的值与节点绑定，更新映射
+        local_var_node->setDILocalVariable(*localVar);
+        local_var_node->addAddrVar(*localVarAddr);
+        local_var_node->setPointToSet(local_var_pts);
+        local_var_node->addValue(localVarAddr);
+
+        // 将局部变量节点加入到 VT-Tree 中
+        parent->insertChildNode(local_var_node);
+      
+        // 添加别名边
+        node->addAliasEdge(local_var_node);
+        local_var_node->addAliasEdge(node);
+      }
     }
   }
-
-  // handle gep
-  if (GetElementPtrInst *gep = dyn_cast<GetElementPtrInst>(&v1))
-  {
-    if (gep->getPointerOperand() == &v2 && gep->hasAllZeroIndices())
-      return MustAlias;
-  }
-
-  return NoAlias;
 }
 
 vector<drvana::TreeNode *> drvana::DriverAnalyzerPass::getAllNodes(TreeNode *root)
@@ -326,15 +423,39 @@ const PointsTo &drvana::DriverAnalyzerPass::getPointToSet(llvm::Value *V, llvm::
   return pts;
 }
 
-vector<NodeID> drvana::DriverAnalyzerPass::getPointToSetNodeID(llvm::Value *V, llvm::Module &M)
+void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &M)
 {
   const PointsTo &pts = getPointToSet(V, M);
-  vector<NodeID> node_ids;
-  for (PointsTo::iterator it = pts.begin(), eit = pts.end(); it != eit; ++it)
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
+
+  NodeID nodeID = ander->getPAG()->getValueNode(V);
+  errs() << "NodeID: " << nodeID << "\n";
+  printPAGNodeInfo(nodeID, ander);
+
+  errs() << "Points-to set size: " << pts.count() << "\n";
+  for (const auto &ptNodeID : pts)
   {
-    node_ids.push_back(*it);
+    errs() << "Points-to NodeID: " << ptNodeID << "\n";
+    printPAGNodeInfo(ptNodeID, ander);
   }
-  return node_ids;
+}
+
+void drvana::DriverAnalyzerPass::printPAGNodeInfo(NodeID node, PointerAnalysis *pta)
+{
+  PAGNode *pagNode = pta->getPAG()->getGNode(node);
+  if (pagNode)
+  {
+    ICFGPrinter icfgPrinter;
+    string node_type = icfgPrinter.getPAGNodeKindValue(pagNode->getNodeKind());
+    errs() << "PAG Node Type: " << node_type << "\n";
+    errs() << "PAG Node Value: ";
+    
+    if (pagNode->hasValue())
+    {
+      errs() << *pagNode->getValue() << "\n"; 
+    }
+  }
 }
 
 void drvana::DriverAnalyzerPass::printTreeInfo(TreeNode *root) 
@@ -369,53 +490,5 @@ void drvana::DriverAnalyzerPass::printTreeInfo(TreeNode *root)
     
     }
     errs() << "\n";
-  }
-}
-
-void drvana::DriverAnalyzerPass::printPointToInfo(llvm::Value *V, llvm::Module &M)
-{
-  const PointsTo &pts = getPointToSet(V, M);
-
-  PTAWrapper &ptaw = PTAWrapper::getInstance();
-  AndersenWaveDiff *ander = ptaw.getAndersenWaveDiff();
-
-  NodeID nodeID = ander->getPAG()->getValueNode(V);
-  errs() << "NodeID: " << nodeID << "\n";
-  printPAGNodeInfo(nodeID, ander);
-
-  errs() << "Points-to set size: " << pts.count() << "\n";
-  for (const auto &ptNodeID : pts)
-  {
-    errs() << "Points-to NodeID: " << ptNodeID << "\n";
-    printPAGNodeInfo(ptNodeID, ander);
-  }
-}
-
-void drvana::DriverAnalyzerPass::printPAGNodeInfo(NodeID node, AndersenWaveDiff *ander)
-{
-  PAGNode *pagNode = ander->getPAG()->getGNode(node);
-  if (pagNode)
-  {
-    ICFGPrinter icfgPrinter;
-    string node_type = icfgPrinter.getPAGNodeKindValue(pagNode->getNodeKind());
-    errs() << "PAG Node Type: " << node_type << "\n";
-    errs() << "PAG Node Value: ";
-    
-    if (pagNode->hasValue())
-    {
-      const llvm::Value *v = pagNode->getValue();
-      if (v)
-      {
-        errs() << *v << "\n"; 
-      }
-      else
-      {
-        errs() << "No LLVM value associated with this PAG node.\n";
-      }
-    }
-    else
-    {
-      errs() << "No value associated with this PAG node.\n";
-    }
   }
 }

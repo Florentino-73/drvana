@@ -4,13 +4,13 @@
 
 ```shell
 # 编译 demo.ll
-pushd ./test
-clang -S -g -c -fno-discard-value-names -emit-llvm demo.c -o demo.ll
+cd ./test
+clang -S -g -c -fno-discard-value-names -O0 -emit-llvm demo.c -o demo.ll
 llvm-as demo.ll -o demo.bc
-popd
 # 查看 Point-to set
-export PATH=./SVF/build/bin:$PATH
-wpa -nander -print-pts demo.ll
+export PATH=../SVF/build/bin:$PATH
+wpa -nander -print-pts ./test/demo.ll # flow no-sensetive
+wpa -fspta -print-pts ./test/demo.ll # flow sensetive
 # 运行
 ./run.sh
 ```

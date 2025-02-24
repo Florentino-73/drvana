@@ -1,36 +1,29 @@
 #include <stdio.h>
+#include <stdlib.h>
 
-void swap(char **p, char **q)
+struct alias
 {
-  char* t = *p; 
-  *p = *q; 
-  *q = t;
-}
-
-void func(char **p, char **q)
-{
-  *q = *p;  
-  **p = 'A'; 
-}
+  int *alias_test;
+}alias;
 
 int main()
 {
-  char a1, b1; 
-  char *a = &a1;
-  char *b = &b1;
-  
-  a1 = 'X';
-  b1 = 'Y';
-  
-  swap(&a, &b);
+  alias.alias_test = malloc(sizeof(int));
+  *alias.alias_test = 1;
 
-  printf("After swap, a points to: %c\n", *a);
-  printf("After swap, b points to: %c\n", *b);
+  int tmp = 9;
+  alias.alias_test = &tmp;
 
-  func(&a, &b);
+  int *alias_test_a = malloc(sizeof(int));
+  int *alias_test_b = malloc(sizeof(int));
+
+  *alias_test_a = 9;
+  *alias_test_b = 19;
   
-  printf("After func, a points to: %c\n", *a);
-  printf("After func, b points to: %c\n", *b);
+  alias.alias_test = alias_test_a;
+  alias_test_b = alias_test_a;
   
+  printf("test %d %d", *alias_test_a, *alias_test_b);
+    
   return 0;
 }

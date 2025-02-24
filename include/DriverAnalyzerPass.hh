@@ -16,6 +16,55 @@
 
 namespace drvana
 {
+
+  // UnionFind class for alias set
+  class UnionFind 
+  {
+    private:
+      std::unordered_map<SVF::NodeID, SVF::NodeID> parent; 
+      std::unordered_map<SVF::NodeID, int> rank;     
+
+    public:
+      SVF::NodeID find(SVF::NodeID x) 
+      {
+        if (parent.find(x) == parent.end()) 
+        {
+          parent[x] = x; 
+          rank[x] = 0;  
+        }
+        if (parent[x] != x) 
+        {
+          parent[x] = find(parent[x]); 
+        }
+        return parent[x];
+      }
+
+      void unite(SVF::NodeID x, SVF::NodeID y) 
+      {
+        SVF::NodeID rootX = find(x);
+        SVF::NodeID rootY = find(y);
+
+        if (rootX == rootY) return; 
+        if (rank[rootX] < rank[rootY]) 
+        {
+          parent[rootX] = rootY;
+        } 
+        else 
+        {
+          parent[rootY] = rootX;
+          if (rank[rootX] == rank[rootY]) 
+          {
+            rank[rootX]++;
+          }
+        }
+      }
+
+      bool connected(SVF::NodeID x, SVF::NodeID y) 
+      {
+        return find(x) == find(y);
+      }
+  };
+
   class DriverAnalyzerPass : public llvm::ModulePass
   {
     public:
@@ -25,7 +74,9 @@ namespace drvana
       bool runOnModule(llvm::Module &M) override;
       void getAnalysisUsage(llvm::AnalysisUsage &AU) const override;
       llvm::StringRef getPassName() const override { return "Driver Analyzer"; }
+
       void identifyStateVars(llvm::Module &M);
+      void identifyInsts(llvm::Module &M);
       
       void identifyInitConfigFuncs(llvm::Module &M);
       void identifyExitFuncs(llvm::Module &M);
@@ -34,23 +85,29 @@ namespace drvana
       void identifyIRQHandlers(llvm::Module &M);
       void identifyUtilityFuncs(llvm::Module &M);
 
-      void analyzeGlobalAliases(llvm::Module &M);
-      void analyzeFunctionAliases(llvm::Function &F);
-      void aliasesAnalysis(llvm::Module &M);
+      void analyzeGlobalVarAliases(llvm::Module &M);
+      void aliasesDemo(SVF::PointerAnalysis* pta, llvm::Module &M);
+      void analyzeAliasesSet(SVF::PointerAnalysis* pta, llvm::Module &M);
 
       void setPointToSetforTree(TreeNode *root, llvm::Module &M);
-      void handleTreeNodeAliases(TreeNode *root, llvm::Module &M);
-      void handleLocalVarAliases(TreeNode *root, llvm::Module &M);
+      void handleTreeNodeAliases(SVF::PointerAnalysis* pta, TreeNode *root, llvm::Module &M);
+      void handleLocalVarAliases(SVF::PointerAnalysis* pta, TreeNode *root, llvm::Module &M);
       
+      std::set<llvm::Instruction *> getAllInst() { return _insts; }
       std::vector<drvana::TreeNode *> getAllNodes(TreeNode *root);
       const SVF::PointsTo &getPointToSet(llvm::Value *V, llvm::Module &M);
-      std::vector<SVF::NodeID> getPointToSetNodeID(llvm::Value *V, llvm::Module &M);
 
       void printTreeInfo(TreeNode *node);
       void printPointToInfo(llvm::Value *V, llvm::Module &M);
-      void printPAGNodeInfo(SVF::NodeID node, SVF::AndersenWaveDiff *ander);
+      void printPAGNodeInfo(SVF::NodeID node, SVF::PointerAnalysis *ander);
 
-      llvm::AliasResult queryAliasUnderApporximate(llvm::Value &v1, llvm::Value &v2);
+      UnionFind &getAliasSet() { return _alias_set; }
+      llvm::AliasResult SVFAliasQuery(SVF::PointerAnalysis* pta, llvm::Value* v1, llvm::Value* v2) { return pta->alias(v1,v2); }
+      llvm::AliasResult aliasQuery(SVF::PointerAnalysis* pta, llvm::Value* v1, llvm::Value* v2);
+      llvm::AliasResult aliasNodeQuery(SVF::NodeID node1, SVF::NodeID node2)
+      {
+        return _alias_set.connected(node1, node2) ? llvm::AliasResult::MayAlias : llvm::AliasResult::NoAlias;
+      }
       
     private:
       llvm::Module *_module;
@@ -140,6 +197,8 @@ namespace drvana
       std::set<llvm::GlobalVariable *> _global_vars;
       std::map<llvm::GlobalVariable *, Tree *> _gv_tree_map;
       std::set<llvm::GlobalVariable *> _state_vars;
+      std::set<llvm::Instruction *> _insts;
+      UnionFind _alias_set;
 
       // value-treenode map
       std::map<llvm::Value *, TreeNode *> _v_tn_reverse_map;

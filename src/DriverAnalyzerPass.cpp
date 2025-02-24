@@ -44,10 +44,12 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
   }
 
   identifyStateVars(M);     // 标识驱动程序的状态变量
+
+  identifyInsts(M);         // 标识驱动程序的指令
   
   buildTreeForGlobalVar(M); // 构建全局变量 VT-Tree 
   
-  analyzeGlobalAliases(M);  // 全局变量别名分析
+  analyzeGlobalVarAliases(M);  // 全局变量别名分析
   
   printGlobalVarTrees(M);   // 打印全局变量 VT-Tree
 
@@ -132,6 +134,21 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
     // }
     // errs() << "--------------------------------------------\n";
   }   
+}
+
+void drvana::DriverAnalyzerPass::identifyInsts(llvm::Module &M)
+{
+  // 将每条指令保存到 _insts 中
+  for (auto &F : M)
+  {
+    for (auto &BB : F)
+    {
+      for (auto &I : BB)
+      {
+        _insts.insert(&I);
+      }
+    }
+  }
 }
 
 /** 

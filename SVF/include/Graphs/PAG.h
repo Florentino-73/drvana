@@ -843,7 +843,6 @@ public:
     void dump(std::string name);
 
 };
-
 } // End namespace SVF
 
 namespace llvm
