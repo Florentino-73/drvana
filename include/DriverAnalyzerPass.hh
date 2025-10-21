@@ -16,7 +16,6 @@
 
 namespace drvana
 {
-
   // UnionFind class for alias set
   class UnionFind 
   {
@@ -63,6 +62,14 @@ namespace drvana
       {
         return find(x) == find(y);
       }
+
+      void dump() 
+      {
+        for (auto &p : parent) 
+        {
+          llvm::errs() << "Node: " << p.first << " Parent: " << p.second << "\n";
+        }
+      }
   };
 
   class DriverAnalyzerPass : public llvm::ModulePass
@@ -85,8 +92,10 @@ namespace drvana
       void identifyIRQHandlers(llvm::Module &M);
       void identifyUtilityFuncs(llvm::Module &M);
 
+      void driverIsolation(llvm::Module &M);
+
       void analyzeGlobalVarAliases(llvm::Module &M);
-      void aliasesDemo(SVF::PointerAnalysis* pta, llvm::Module &M);
+      void aliasAnalysis(SVF::PointerAnalysis* pta, llvm::Module &M);
       void analyzeAliasesSet(SVF::PointerAnalysis* pta, llvm::Module &M);
 
       void setPointToSetforTree(TreeNode *root, llvm::Module &M);
@@ -154,8 +163,7 @@ namespace drvana
 
       int analyzeGlobalVarExternalFuncAccessStatus(llvm::Module &M);
       int markGlobalVarFieldFuncCallArgTag(TreeNode *tree_node);
-      int markGlobalVarFieldFuncCallRetTag(llvm::Value *ret_v,
-                                           llvm::Function *func);
+      int markGlobalVarFieldFuncCallRetTag(llvm::Value *ret_v, llvm::Function *func);
 
       void printGlobalVarTypeTreeAccessStatus();
       void printGlobalVarTypeTreeAccessStatusHelper(TreeNode *tree_node);

@@ -42,17 +42,17 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
     errs() << "PDG has not been built yet.\n";
     return false;
   }
+  PTAWrapper &ptaw = PTAWrapper::getInstance();
+  if (!ptaw.hasPTASetup())
+  {
+    ptaw.setupPTA(M);
+  }
 
-  identifyStateVars(M);     // 标识驱动程序的状态变量
-
-  identifyInsts(M);         // 标识驱动程序的指令
-  
+  identifyStateVars(M);     // 识别驱动程序的状态变量
+  identifyInsts(M);         // 识别驱动程序的IR指令
   buildTreeForGlobalVar(M); // 构建全局变量 VT-Tree 
-  
   analyzeGlobalVarAliases(M);  // 全局变量别名分析
-  
   printGlobalVarTrees(M);   // 打印全局变量 VT-Tree
-
 
   // 构建并打印全局变量 Access Status
   // analyzeGlobalVarExternalFuncAccessStatus(M);
@@ -67,6 +67,9 @@ bool drvana::DriverAnalyzerPass::runOnModule(Module &M)
   // identifyIOFuncs(M);
   // identifyUtilityFuncs(M);
   // printFuncs();
+  
+  // 拆分驱动程序
+  // driverIsolation(M);
 
   return false;
 }
@@ -138,7 +141,7 @@ void drvana::DriverAnalyzerPass::identifyStateVars(llvm::Module &M)
 
 void drvana::DriverAnalyzerPass::identifyInsts(llvm::Module &M)
 {
-  // 将每条指令保存到 _insts 中
+  // 遍历IR的所有指令
   for (auto &F : M)
   {
     for (auto &BB : F)
@@ -149,6 +152,13 @@ void drvana::DriverAnalyzerPass::identifyInsts(llvm::Module &M)
       }
     }
   }
+
+  // errs() << "\n************** Identify Instructions **************\n";
+  // errs() << "-------------------------------------------------------\n";
+  // for (auto inst : _insts)
+  // {
+  //   errs() << *inst << "\n";
+  // }
 }
 
 /** 
