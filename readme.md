@@ -1,107 +1,67 @@
-# DriverAnalyzerPass
+# drvana
 
-## 运行
+基于 LLVM 与 SVF 的 Linux 驱动静态分析原型，用于构建全局状态变量的值类型树并分析别名关系。
 
-```shell
-# 编译 demo.ll
-cd ./test
-clang -S -g -c -fno-discard-value-names -O0 -emit-llvm demo.c -o demo.ll
-llvm-as demo.ll -o demo.bc
-# 查看 Point-to set
-export PATH=../SVF/build/bin:$PATH
-wpa -nander -print-pts ./test/demo.ll # flow no-sensetive
-wpa -fspta -print-pts ./test/demo.ll # flow sensetive
-# 运行
-./run.sh
+`drvana` 以 LLVM legacy ModulePass 的形式加载到 `opt`，接收 LLVM IR / bitcode，结合调试类型信息、程序依赖图（PDG）和 SVF 指针分析，辅助研究驱动状态变量及其关联指令。仓库也包含独立 C 样例和 Linux 驱动分析输入。
+
+## 当前功能
+
+以下状态以 `src/DriverAnalyzerPass.cpp` 和 `src/AliasAnalysis.cpp` 中实际启用的调用为准。
+
+| 能力 | 当前状态 |
+| --- | --- |
+| 构建程序依赖图，连接过程内与过程间依赖 | 作为前置分析执行 |
+| 识别非常量全局变量 | 已启用；跳过缺少调试类型信息的变量 |
+| 构建并打印值类型树（VT-Tree）和类型树 | 已启用 |
+| SVF AndersenWaveDiff 指针分析 | 已启用 |
+| 指令之间、全局变量与指令之间的别名集合分析 | 已启用；结合 SVF 查询和项目自定义规则，以并查集记录 |
+| 树节点指向集填充、局部变量别名扩展 | 保留实验代码，默认调用已注释 |
+| 树节点之间添加别名边 | 保留接口，当前处理函数的核心逻辑已注释 |
+| 数据读写、外部函数访问状态分析 | 保留实现，默认未启用 |
+| 初始化、退出、IRQ、VFS、I/O 等函数分类 | 保留实现，默认未启用 |
+| 驱动拆分 | 占位函数，尚未实现 |
+
+别名集合表示实现中的关联分组；同组不等于任意两个值都经过 `MustAlias` 证明。当前项目是研究原型，不提供完整的驱动隔离产物或稳定的机器可读报告。
+
+## 快速开始
+
+构建配置要求 LLVM **10.0.1**、C++14 和仓库内的 SVF。先按[构建与运行指南](docs/build.md)编译 `SVF/build/lib/libSvf.a` 和 `build/libdrvana.so`，并将同一套 LLVM 工具加入 `PATH`。
+
+以下命令在仓库根目录执行，生成文件写入 `build/`：
+
+```sh
+mkdir -p build/examples
+clang -S -g -O0 -fno-discard-value-names -emit-llvm \
+  test/demo.c -o build/examples/demo.ll
+llvm-as build/examples/demo.ll -o build/examples/demo.bc
+opt -load ./build/libdrvana.so -drvana -disable-output \
+  build/examples/demo.bc > build/examples/demo.stdout.log \
+  2> build/examples/demo.analysis.log
 ```
 
-## 主要文件
+分析器自身通过 `llvm::errs()` 输出全局变量信息、别名集合、值类型树和类型树；查看 `build/examples/demo.analysis.log`。`-disable-output` 用于关闭 `opt` 的 bitcode 输出。这里仅编译样例并分析 IR，不执行样例程序。
 
-别名分析主要涉及的文件包括：
+现有 `build.sh`、`run.sh` 使用原开发环境的绝对路径，不能直接当作通用入口；`run.sh` 默认读取 `test/test.bc`。路径说明和故障排查见[构建指南](docs/build.md)。
 
-- `DriverAnalyzerPass.hh`
-- `DriverAnalyzerPass.cpp`
-- `AliasAnalysis.cpp`
-- `Tree.hh`
-- `Tree.cpp`
+## 目录与文档
 
-## 主要逻辑
+| 路径 | 内容 |
+| --- | --- |
+| `src/`、`include/` | 分析 Pass、图结构、VT-Tree、调试信息及 SVF 封装 |
+| `SVF/` | 随仓库提供的 SVF 源码及其上游文档 |
+| `test/` | C 实验样例、历史 IR / bitcode 和图文件；见[样例说明](test/README.md) |
+| `drivers/` | Linux 驱动源码和已生成的模块 IR / bitcode；见[驱动输入说明](drivers/README.md) |
+| `docs/build.md` | 依赖、构建、运行与故障排查 |
+| `docs/architecture.md` | 当前分析流程、关键源码与结果解读 |
+| `output.txt` | 历史树输出，仅作格式参考，不是当前运行的验证结果 |
 
-以 `drvana::DriverAnalyzerPass::analyzeGlobalAliases` 作为入口，对全局变量 VT-Tree 进行别名分析，包括内部节点的别名分析和局部变量别名分析两部分。
+## 使用边界
 
-- 处理树节点的别名关系：
-  - `handleTreeNodeAliases` 函数获取树的所有节点，并两两比较它们的 point-to set 。
-  - 如果两个节点的 point-to set 有交集，则认为它们存在别名关系。
-  - 在别名节点之间增加一条别名边，并在 TreeNode* 结构中增加对于别名边的处理。 
+- 全局变量建树依赖调试类型信息，输入应保留 `-g`；优先使用同一套 LLVM 10.0.1 工具生成和读取 IR。
+- 默认别名分析会两两遍历指令，大型驱动可能耗时较长。
+- 样例、历史输出和当前源码并非全部同步，仓库没有为主分析器配置自动化回归测试。
+- `test/demo.c` 包含实验性指针赋值，直接执行会走到对栈地址的 `free`；`test/test.c` 当前存在语法错误。详见[样例说明](test/README.md)。
 
-- 处理局部变量的别名关系：
-  - `handleLocalVarAliases` 函数处理树节点中的局部变量别名关系。
-  - 若局部变量与全局变量结构体某个域互为别名，则将该局部变量作为新节点加入到 VT-Tree 中。
+## 第三方代码
 
-- 打印树的信息：
-  - `printTreeInfo` 函数遍历 VT-Tree 的所有节点，打印每个节点的信息，包括其指向集信息。
-
-### 样例
-
-这里出现了 S.x = &local_var 的情形，即局部变量指针指向结构体的域的别名。 
-
-```cpp
-struct device_regs {
-  char *reg_char_ptr1;
-  char *reg_char_ptr2;
-  int *reg_int_ptr1;
-  int *reg_int_ptr2;
-  void *reg_void_ptr1;
-  void *reg_void_ptr2;
-};
-
-struct device_wrapper {
-  int a;
-  int b;
-  struct device_regs regs;  
-};
-
-struct device_wrapper dev_wrapper;
-
-int main() 
-{
-  ...
-  int temp_value = 0x9999;
-  dev_wrapper.regs.reg_int_ptr2 = &temp_value; 
-  ...
-
-  return 0;
-}
-```
-
-### 实现结果
-
-运行分析得到：
-
-- 全局变量 dev_wrapper 树中的节点 [struct device_wrapper*] [device_wrapper] (1) (null type) 与 [int*] [a] (3) (null type) 是一对别名（有共同指向集{10}），添加别名边。
-
-- 局部变量 temp_value 与全局变量结构体域 reg_int_ptr2 是一对别名关系，为该局部变量生成节点加入到 VT-Tree 中，即 [int] [int] (1)
-
-- 运行别名分析之后的 VT-Tree:
-
-Printing Tree for [struct device_wrapper*] [device_wrapper] 
-[struct device_wrapper*] [device_wrapper] (1) (null type)
-  [struct device_wrapper] [device_wrapper] (0) 
-    [int*] [a] (3) (null type)
-      [int] [a] (1) 
-    [int*] [b] (3) (null type)
-      [int] [b] (1) 
-    [struct device_regs] [regs] (0) 
-      [char**] [reg_char_ptr1] (6) (null type)
-        [char*] [reg_char_ptr1] (5) 
-          [char] [char] (1) 
-      [int**] [reg_int_ptr1] (6) (null type)
-        [int*] [reg_int_ptr1] (5) 
-          [int] [int] (1) 
-      [int**] [reg_int_ptr2] (5) (null type)
-        [int*] [reg_int_ptr2] (3) 
-          [int] [int] (1) 
-        [int] [int] (1) 
-
-
-
+SVF 的介绍、引用信息和许可证见 [SVF/README.md](SVF/README.md) 与 [SVF/LICENSE.TXT](SVF/LICENSE.TXT)。驱动源码中的版权和许可声明见各文件。仓库根目录当前没有独立许可证文件，不应将 SVF 的许可证自动视为整个项目的许可证。
